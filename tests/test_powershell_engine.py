@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""PowerShell syntax & guardrail behavioral regression tests for CleanYourPC.
+
+Runs automatically on Windows (skipped cleanly on macOS/Linux so the full test suite
+remains cross-platform). All tests are strictly read-only / -DryRun and make ZERO
+changes to the host OS.
+"""
+
+from __future__ import annotations
+
+import platform
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TOOLS_DIR = REPO_ROOT / "tools"
+IS_WINDOWS = platform.system() == "Windows"
+
+
+def run_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", *args],
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+
+
+@unittest.skipUnless(IS_WINDOWS, "PowerShell engine tests require Windows")
+class TestPowerShellEngine(unittest.TestCase):
+    def test_all_powershell_scripts_parse_without_syntax_errors(self) -> None:
+        ps_files = sorted(TOOLS_DIR.glob("*.ps1"))
+        self.assertGreaterEqual(len(ps_files), 3)
+        for ps_file in ps_files:
+            cmd = (
+                f"$e=$null; "
+                f"[System.Management.Automation.Language.Parser]::ParseFile('{ps_file}', [ref]$null, [ref]$e) | Out-Null; "
+                f"if ($e.Count -gt 0) {{ $e | ForEach-Object {{ Write-Error $_.Message }}; exit 1 }}"
+            )
+            res = run_ps(["-Command", cmd])
+            self.assertEqual(res.returncode, 0, f"Syntax error in {ps_file.name}:\n{res.stderr}")
+
+    def test_apply_profile_without_profile_path_is_refused(self) -> None:
+        res = run_ps(["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-ApplyProfile", "-DryRun"])
+        self.assertNotEqual(res.returncode, 0, "Expected -ApplyProfile without -ProfilePath to fail")
+        combined = res.stdout + res.stderr
+        self.assertIn("requires -ProfilePath", combined)
+
+    def test_profile_targeting_protected_items_is_hard_blocked(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        with tempfile.TemporaryDirectory() as td:
+            malicious_plan = Path(td) / "malicious.plan.txt"
+            malicious_plan.write_text(
+                "\n".join(
+                    [
+                        "service:WinDefend",
+                        "service:GameInputRedistService",
+                        "service:HPOmenCap",
+                        "appx:Microsoft.WindowsStore",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-ProfilePath",
+                    str(malicious_plan),
+                    "-ApplyProfile",
+                    "-DryRun",
+                ]
+            )
+            self.assertEqual(res.returncode, 0, f"Unexpected failure:\n{res.stdout}\n{res.stderr}")
+            self.assertIn("[BLOCKED] Profile requested protected target service:WinDefend", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:GameInputRedistService", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:HPOmenCap", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target appx:Microsoft.WindowsStore", res.stdout)
+            self.assertIn("Found 0 actionable item(s)", res.stdout)
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "Dry-run must not create any backup folders")
+
+    def test_apply_profile_dry_run_makes_zero_changes(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        with tempfile.TemporaryDirectory() as td:
+            plan = Path(td) / "benign.plan.txt"
+            plan.write_text(
+                "\n".join(
+                    [
+                        "# Non-existent + safe test items",
+                        "appx:CleanYourPC.NonExistentTestPackage",
+                        "service:RetailDemo",
+                        "tweak:disable-taskbar-widgets",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-ProfilePath",
+                    str(plan),
+                    "-ApplyProfile",
+                    "-DryRun",
+                ]
+            )
+            self.assertEqual(res.returncode, 0, f"Dry-run failed:\n{res.stdout}\n{res.stderr}")
+            self.assertTrue(
+                "[DRY-RUN] Preview complete." in res.stdout or "No pending items found" in res.stdout,
+                f"Unexpected dry-run output:\n{res.stdout}",
+            )
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "Dry-run must not create any backup folders")
+
+    def test_restore_rejects_missing_backup_dir(self) -> None:
+        res = run_ps(["-File", str(TOOLS_DIR / "restore.ps1"), "-BackupDir", "C:\\NonExistent\\CleanYourPC\\Backup"])
+        self.assertNotEqual(res.returncode, 0, "Expected restore.ps1 to exit non-zero for missing BackupDir")
+
+
+if __name__ == "__main__":
+    unittest.main()

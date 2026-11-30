@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "vendor": "MSI",
+  "items": [
+    {
+      "id": "appx:9426MICRO-STARINTERNATION.MSICenter",
+      "type": "appx",
+      "pattern": "*MSICenter*",
+      "name": "MSI Center",
+      "category": "MSI OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "MSI control, RGB, and telemetry hub.",
+      "impact": "Keep if you use MSI Center for fan curves or Battery Master.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:9426MICRO-STARINTERNATION.DragonCenter",
+      "type": "appx",
+      "pattern": "*DragonCenter*",
+      "name": "MSI Dragon Center (Legacy)",
+      "category": "MSI OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Legacy MSI gaming hub and telemetry suite.",
+      "impact": "Keep only if you rely on it for laptop fan curves.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:MSI_Central_Service",
+      "type": "service",
+      "pattern": "MSI_Central_Service",
+      "name": "MSI Central Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background helper for MSI Center modules.",
+      "impact": "Keep if you use MSI Center for fan or battery control.",
+      "needs_admin": true
+    }
+  ]
+}

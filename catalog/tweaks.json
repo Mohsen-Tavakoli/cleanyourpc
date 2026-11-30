@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "description": "Universal Windows 10 & 11 privacy, snappiness, gaming, and conditional AC power tweaks. Each tweak checks live state first, skips if already applied, and records exact previous values for 1-click rollback.",
+  "tweaks": [
+    {
+      "id": "tweak:disable-bing-start-search",
+      "name": "Disable Bing Web Search in Start Menu",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Stops Start Menu from querying Bing on every keystroke.",
+      "impact": "Local app and file search becomes instant and private.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer", "name": "DisableSearchBoxSuggestions", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "id": "tweak:disable-start-ads",
+      "name": "Disable Windows Tips, Lockscreen & Start Suggestions",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Turns off Windows 'Suggested' apps, lockscreen tips, and promotional popups.",
+      "impact": "Cleaner Start Menu and fewer Windows nag notifications.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SystemPaneSuggestionsEnabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SoftLandingEnabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-338388Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-338389Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-353694Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-353696Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "name": "SubscribedContent-310093Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement", "name": "ScoobeSystemSettingEnabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "ShowSyncProviderNotifications", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:disable-taskbar-widgets",
+      "name": "Hide Taskbar Widgets News Feed",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win11"],
+      "needs_admin": false,
+      "description": "Hides the Windows 11 Taskbar Widgets icon so MSN WebView2 stops hovering in the background.",
+      "impact": "Reclaims taskbar space and idle RAM; easily re-enabled in Taskbar Settings.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarDa", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:disable-gamedvr",
+      "name": "Disable Xbox GameDVR Background Recording",
+      "category": "Gaming & Responsiveness",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Turns off passive background video capture in games while enabling Windows Game Mode.",
+      "impact": "Reduces GPU encoder overhead and micro-stutter; keep off unless you use Win+G clip recording.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\System\\GameConfigStore", "name": "GameDVR_Enabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "name": "AppCaptureEnabled", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\GameBar", "name": "AutoGameModeEnabled", "type": "DWord", "value": 1 },
+        { "path": "HKCU:\\Software\\Microsoft\\GameBar", "name": "UseNexusForGameBarEnabled", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:snappy-ui",
+      "name": "Snappier Desktop UI (Disable Window Animations & Transparency)",
+      "category": "Gaming & Responsiveness",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Disables minimize/maximize animations, taskbar animations, and acrylic transparency; speeds up menus (20ms).",
+      "impact": "Windows open and switch noticeably faster; desktop looks cleaner and flatter (fully reversible).",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Control Panel\\Desktop\\WindowMetrics", "name": "MinAnimate", "type": "String", "value": "0" },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "name": "EnableTransparency", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarAnimations", "type": "DWord", "value": 0 },
+        { "path": "HKCU:\\Control Panel\\Desktop", "name": "MenuShowDelay", "type": "String", "value": "20" }
+      ]
+    },
+    {
+      "id": "tweak:disable-delivery-opt-p2p",
+      "name": "Disable Windows Update P2P Upload Sharing",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Stops Windows from using your internet upload bandwidth to seed updates to other PCs (DODownloadMode=0).",
+      "impact": "Normal Windows Updates continue working directly from Microsoft servers.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization", "name": "DODownloadMode", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:minimize-telemetry-policy",
+      "name": "Set Windows Diagnostic Telemetry to Minimum",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Sets the Windows DataCollection policy to its lowest supported level.",
+      "impact": "Reduces background telemetry uploads; Windows Update and Defender keep working.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection", "name": "AllowTelemetry", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:fix-ac-pcie-aspm",
+      "name": "Fix OEM Power Trap: Turn Off AC PCIe Power Saving (ASPM)",
+      "category": "Power & Hardware Traps",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Sets PCIe Link State Power Management to Off while plugged in (leaves battery/DC settings untouched).",
+      "impact": "Eliminates unnecessary PCIe wake latency on GPU and NVMe SSDs while plugged into wall power.",
+      "kind": "power_ac",
+      "subgroup": "SUB_PCIEXPRESS",
+      "setting": "ASPM",
+      "trigger_gt": 0,
+      "value": 0
+    },
+    {
+      "id": "tweak:fix-ac-min-cpu",
+      "name": "Fix OEM Power Trap: Lower AC Minimum Processor State to 5%",
+      "category": "Power & Hardware Traps",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Lowers plugged-in Minimum Processor State to 5% (some OEM plans lock it at 80%+, causing idle heat/fan noise).",
+      "impact": "Cooler, quieter idle with zero loss in peak boost performance (Max CPU stays 100%).",
+      "kind": "power_ac",
+      "subgroup": "SUB_PROCESSOR",
+      "setting": "PROCTHROTTLEMIN",
+      "trigger_gt": 20,
+      "value": 5
+    }
+  ]
+}

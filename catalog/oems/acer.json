@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "vendor": "Acer",
+  "items": [
+    {
+      "id": "appx:AcerIncorporated.AcerCollectionS",
+      "type": "appx",
+      "pattern": "AcerIncorporated.AcerCollection*",
+      "name": "Acer Collection (Promo Store)",
+      "category": "Acer OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled Acer sponsored app showcase.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:AcerIncorporated.UserExperienceImprovementProgram",
+      "type": "appx",
+      "pattern": "AcerIncorporated.UserExperienceImprovementProgram*",
+      "name": "Acer User Experience Improvement Program",
+      "category": "Acer OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Acer telemetry and usage data collector.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:AcerIncorporated.AcerCareCenterS",
+      "type": "appx",
+      "pattern": "AcerIncorporated.AcerCareCenter*",
+      "name": "Acer Care Center",
+      "category": "Acer OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Acer maintenance, updates, and battery charge limit utility.",
+      "impact": "Keep if you use Acer's 80% battery charge limit.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:AcerIncorporated.AcerProductRegistration",
+      "type": "appx",
+      "pattern": "AcerIncorporated.AcerProductRegistration*",
+      "name": "Acer Product Registration",
+      "category": "Acer OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Warranty registration nag app.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:ACCStd",
+      "type": "service",
+      "pattern": "ACCStd",
+      "name": "Acer Care Center Service",
+      "category": "Acer OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background service for Acer Care Center.",
+      "impact": "Keep if you use Acer Care Center's battery charge limit.",
+      "needs_admin": true
+    }
+  ]
+}

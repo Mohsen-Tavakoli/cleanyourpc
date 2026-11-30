@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Automated unit & CLI integration tests for CleanYourPC (cross-platform, zero dependencies)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TOOLS_DIR = REPO_ROOT / "tools"
+CLI_SCRIPT = TOOLS_DIR / "cleanyourpc.py"
+sys.path.insert(0, str(TOOLS_DIR))
+
+import cleanyourpc  # noqa: E402
+
+
+class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
+    def test_repo_catalog_tweaks_and_examples_validate_cleanly(self) -> None:
+        errors = cleanyourpc.validate_repo()
+        self.assertEqual(errors, [], f"Unexpected validation errors: {errors}")
+
+    def test_dual_flow_required_files_exist(self) -> None:
+        required = [
+            "CleanYourPC.bat",
+            "README.md",
+            "PROMPT.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+            "docs/DOS-AND-DONTS.md",
+            "docs/RESTORE.md",
+            "examples/README.md",
+            "examples/_template/README.md",
+            "examples/_template/debloat.txt",
+            "catalog/protected.json",
+            "catalog/tweaks.json",
+            "tools/cleanyourpc.ps1",
+            "tools/audit.ps1",
+            "tools/restore.ps1",
+            "tools/cleanyourpc.py",
+        ]
+        for rel in required:
+            self.assertTrue((REPO_ROOT / rel).is_file(), f"Missing required project file: {rel}")
+
+    def test_multi_oem_protected_guardrails_block_critical_targets(self) -> None:
+        rules = cleanyourpc.load_protected_rules()
+        must_block = [
+            # Core Windows & Security
+            ("service", "WinDefend"),
+            ("service", "RpcSs"),
+            ("service", "Norton Antivirus"),
+            ("service", "Bitdefender Agent"),
+            ("service", "ESET Service"),
+            # Controllers
+            ("service", "GameInputRedistService"),
+            ("service", "XboxService"),
+            # Multi-OEM hardware bridges (HP, ASUS, Lenovo, Dell, Surface, Intel/AMD/NVIDIA)
+            ("service", "HPOmenCap"),
+            ("service", "HPAudioSwitch"),
+            ("service", "AsusSystemControlInterfaceV3"),
+            ("service", "LenovoFnAndFunctionKeys"),
+            ("service", "LITSSVC"),
+            ("service", "DellPowerManagerService"),
+            ("service", "SurfaceService"),
+            ("service", "ipfsvc"),
+            ("service", "NVDisplay.ContainerLocalSystem"),
+            # Protected Store & Hardware Apps
+            ("appx", "Microsoft.WindowsStore"),
+            ("appx", "Microsoft.Paint"),
+            ("appx", "Microsoft.Windows.Photos"),
+            ("appx", "NVIDIACorp.NVIDIAControlPanel"),
+            ("appx", "AdvancedMicroDevicesInc-RSXCM"),
+            ("appx", "AppUp.IntelGraphicsExperience"),
+            ("appx", "AD2F1837.HPSystemEventUtility"),
+            ("appx", "MicrosoftCorporationII.WinAppRuntime.Main.1.8"),
+            ("appx", "Microsoft.HEIFImageExtension"),
+            ("appx", "Microsoft.Winget.Source"),
+            ("startup", "HPSEU_Host_Launcher"),
+        ]
+        for item_type, target in must_block:
+            reason = cleanyourpc.is_protected(item_type, target, rules)
+            self.assertIsNotNone(reason, f"Expected {item_type}:{target} to be hard-protected!")
+
+    def test_known_multi_oem_bloat_is_not_protected(self) -> None:
+        rules = cleanyourpc.load_protected_rules()
+        for item_type, target in [
+            ("appx", "Microsoft.BingNews"),
+            ("appx", "AD2F1837.HPSupportAssistant"),
+            ("appx", "DellInc.DellCustomerConnect"),
+            ("appx", "B9ECED6F.ASUSGiftBox"),
+            ("appx", "AcerIncorporated.AcerCollectionS"),
+            ("service", "DiagTrack"),
+            ("service", "HpTouchpointAnalyticsService"),
+            ("service", "DellDigitalDeliverySvc"),
+        ]:
+            self.assertIsNone(cleanyourpc.is_protected(item_type, target, rules))
+
+    def test_tweaks_catalog_loads_and_covers_win10_and_win11(self) -> None:
+        tweaks = cleanyourpc.load_tweaks_catalog()
+        self.assertGreaterEqual(len(tweaks), 8)
+        ids = {t["id"] for t in tweaks}
+        self.assertIn("tweak:disable-bing-start-search", ids)
+        self.assertIn("tweak:disable-gamedvr", ids)
+        self.assertIn("tweak:fix-ac-pcie-aspm", ids)
+        self.assertIn("tweak:fix-ac-min-cpu", ids)
+
+    def test_template_excluded_from_examples_consensus(self) -> None:
+        _, total_profiles = cleanyourpc.load_examples_consensus()
+        self.assertEqual(total_profiles, 1, "Expected examples/_template to be excluded from profile count")
+
+
+class TestCleanYourPCNegativeValidation(unittest.TestCase):
+    """Ensure validate_repo() catches broken catalogs, duplicate IDs, and protected collisions."""
+
+    def _make_temp_repo(self, tmp: Path) -> tuple[Path, Path]:
+        cat = tmp / "catalog"
+        ex = tmp / "examples"
+        cat.mkdir()
+        ex.mkdir()
+        (cat / "protected.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "rules": [
+                        {"type": "service", "pattern": "WinDefend", "reason": "Defender"},
+                        {"type": "service", "pattern": "GameInputRedistService", "reason": "Controllers"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return cat, ex
+
+    def test_validator_rejects_catalog_collision_with_protected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            (cat / "bad.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "items": [
+                            {
+                                "id": "service:GameInputRedistService",
+                                "type": "service",
+                                "pattern": "GameInputRedistService",
+                                "name": "Bad Entry",
+                                "category": "Test",
+                                "tier": "safe",
+                                "os": ["win11"],
+                                "description": "Should fail validation",
+                                "impact": "Breaks gamepads",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("collides with protected.json" in e for e in errors), f"Got: {errors}")
+
+    def test_validator_rejects_duplicate_ids_and_bad_tweaks(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            dup_item = {
+                "id": "appx:Example.Dup",
+                "type": "appx",
+                "pattern": "Example.Dup",
+                "name": "Dup",
+                "category": "Test",
+                "tier": "safe",
+                "os": ["win10"],
+                "description": "Desc",
+                "impact": "None",
+            }
+            (cat / "dup.json").write_text(json.dumps({"items": [dup_item, dup_item]}), encoding="utf-8")
+            (cat / "tweaks.json").write_text(
+                json.dumps(
+                    {
+                        "tweaks": [
+                            {
+                                "id": "bad-prefix",
+                                "name": "Broken",
+                                "category": "Test",
+                                "tier": "safe",
+                                "os": ["win11"],
+                                "kind": "registry",
+                                "description": "Desc",
+                                "impact": "None",
+                                "actions": [],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("duplicate id" in e for e in errors), f"Got: {errors}")
+            self.assertTrue(any("must start with 'tweak:'" in e for e in errors), f"Got: {errors}")
+            self.assertTrue(any("non-empty 'actions'" in e for e in errors), f"Got: {errors}")
+
+    def test_validator_rejects_example_disabling_protected_service(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            pc = ex / "bad-pc"
+            pc.mkdir()
+            (pc / "debloat.txt").write_text("service:WinDefend  # bad idea\n", encoding="utf-8")
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("disables protected target" in e for e in errors), f"Got: {errors}")
+
+
+class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
+    SAMPLE_SNAPSHOT = {
+        "schema_version": 1,
+        "os": {"caption": "Windows 10 Pro", "build": 19045, "tag": "win10"},
+        "hardware": {"vendor": "Dell", "model": "XPS 15", "ram_gb": 16},
+        "appx": [
+            "Microsoft.BingNews",
+            "DellInc.DellCustomerConnect",
+            "Microsoft.WindowsStore",          # Must stay shielded
+            "Microsoft.PowerAutomateDesktop",  # Win11-only -> skipped on Win10
+            "MicrosoftWindows.Client.CBS",     # Core shell -> skipped in unknown discovery
+            "SomeRandomOEM.PromoWidget",       # Uncataloged app -> surfaced only with include_unknown
+        ],
+        "services": [
+            {"name": "DiagTrack", "display_name": "Telemetry", "start_mode": "Auto", "state": "Running"},
+            {"name": "DellPowerManagerService", "display_name": "Dell PM", "start_mode": "Auto", "state": "Running"},
+            {"name": "GameInputRedistService", "display_name": "GameInput", "start_mode": "Manual", "state": "Running"},
+        ],
+        "tasks": [],
+        "startup": [
+            {"name": "SecurityHealth", "scope": "HKLM"},
+            {"name": "RtkAudUService", "scope": "HKLM"},
+            {"name": "RandomUpdaterTray", "scope": "HKCU"},
+        ],
+        "traps": [],
+    }
+
+    def test_offline_snapshot_matching_and_deep_discovery(self) -> None:
+        standard = cleanyourpc.match_snapshot(self.SAMPLE_SNAPSHOT, include_unknown=False)
+        std_keys = {f"{m['type']}:{m['target']}" for m in standard["matches"]}
+        self.assertIn("appx:Microsoft.BingNews", std_keys)
+        self.assertIn("appx:DellInc.DellCustomerConnect", std_keys)
+        self.assertIn("service:DiagTrack", std_keys)
+        self.assertNotIn("appx:SomeRandomOEM.PromoWidget", std_keys)
+        self.assertNotIn("startup:RandomUpdaterTray", std_keys)
+        self.assertNotIn("service:DellPowerManagerService", std_keys)
+        self.assertNotIn("appx:Microsoft.PowerAutomateDesktop", std_keys)
+
+        deep = cleanyourpc.match_snapshot(self.SAMPLE_SNAPSHOT, include_unknown=True)
+        deep_keys = {f"{m['type']}:{m['target']}" for m in deep["matches"]}
+        self.assertIn("appx:SomeRandomOEM.PromoWidget", deep_keys)
+        self.assertIn("startup:RandomUpdaterTray", deep_keys)
+        self.assertNotIn("appx:Microsoft.WindowsStore", deep_keys)
+        self.assertNotIn("appx:MicrosoftWindows.Client.CBS", deep_keys)
+        self.assertNotIn("startup:SecurityHealth", deep_keys)
+        self.assertNotIn("startup:RtkAudUService", deep_keys)
+
+    def test_parse_debloat_list_supports_tweaks_and_kept(self) -> None:
+        sample = """
+        appx:Microsoft.BingNews         # Bing News
+        tweak:disable-bing-start-search # Local search only
+        # service:AsusSystemControlInterfaceV3  # KEPT: ASUS Fn/fan driver
+        """
+        disabled, kept = cleanyourpc.parse_debloat_list(sample)
+        self.assertIn("appx:microsoft.bingnews", disabled)
+        self.assertIn("tweak:disable-bing-start-search", disabled)
+        self.assertIn("service:asussystemcontrolinterfacev3", kept)
+
+    def test_cli_validate_and_match_json_and_interactive_export(self) -> None:
+        val = subprocess.run([sys.executable, str(CLI_SCRIPT), "validate"], capture_output=True, text=True)
+        self.assertEqual(val.returncode, 0, val.stderr)
+        self.assertIn("OK:", val.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            snap_file = Path(td) / "snap.json"
+            plan_file = Path(td) / "custom.plan.txt"
+            snap_file.write_text(json.dumps(self.SAMPLE_SNAPSHOT), encoding="utf-8")
+
+            match_res = subprocess.run(
+                [sys.executable, str(CLI_SCRIPT), "match", str(snap_file), "--include-unknown", "--json"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(match_res.returncode, 0, match_res.stderr)
+            payload = json.loads(match_res.stdout)
+            targets = {m["target"] for m in payload["matches"]}
+            self.assertIn("Microsoft.BingNews", targets)
+            self.assertIn("SomeRandomOEM.PromoWidget", targets)
+
+            # Simulate interactive 1-by-1: disable 1st item, keep 2nd, quit
+            int_res = subprocess.run(
+                [sys.executable, str(CLI_SCRIPT), "interactive", str(snap_file), "--out", str(plan_file)],
+                input="d\nk\nq\n",
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(int_res.returncode, 0, int_res.stderr)
+            self.assertTrue(plan_file.is_file(), "Expected interactive mode to export plan file")
+            plan_text = plan_file.read_text(encoding="utf-8")
+            disabled, _ = cleanyourpc.parse_debloat_list(plan_text)
+            self.assertEqual(len(disabled), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

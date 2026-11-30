@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "vendor": "Dell",
+  "items": [
+    {
+      "id": "appx:DellInc.DellDigitalDelivery",
+      "type": "appx",
+      "pattern": "DellInc.DellDigitalDelivery*",
+      "name": "Dell Digital Delivery",
+      "category": "Dell OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Promotional software delivery app for bundled trial offers.",
+      "impact": "None after initial laptop setup.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:DellInc.DellCustomerConnect",
+      "type": "appx",
+      "pattern": "DellInc.DellCustomerConnect*",
+      "name": "Dell Customer Connect",
+      "category": "Dell OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Dell customer survey and feedback popup app.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:DellInc.PartnerPromo",
+      "type": "appx",
+      "pattern": "DellInc.PartnerPromo*",
+      "name": "Dell Partner Promotions",
+      "category": "Dell OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled sponsor/partner offer shortcuts.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:DellInc.DellSupportAssistforPCs",
+      "type": "appx",
+      "pattern": "DellInc.DellSupportAssist*",
+      "name": "Dell SupportAssist",
+      "category": "Dell OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Heavy Dell diagnostics/updater suite (known for high background RAM/CPU).",
+      "impact": "Drivers can be downloaded manually from dell.com/support.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:SupportAssistAgent",
+      "type": "service",
+      "pattern": "SupportAssistAgent",
+      "name": "Dell SupportAssist Agent",
+      "category": "Dell OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background telemetry and auto-scan agent for Dell SupportAssist.",
+      "impact": "Safe to disable if you update drivers manually from dell.com.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:DellClientManagementService",
+      "type": "service",
+      "pattern": "DellClientManagementService",
+      "name": "Dell Client Management Service",
+      "category": "Dell OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background updater/telemetry daemon for Dell Update and SupportAssist.",
+      "impact": "Keep if you rely on Dell Command | Update auto-scans.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:DellDigitalDeliverySvc",
+      "type": "service",
+      "pattern": "DellDigitalDelivery*",
+      "name": "Dell Digital Delivery Service",
+      "category": "Dell OEM Services",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Background service for Dell bundled promo software.",
+      "impact": "None.",
+      "needs_admin": true
+    }
+  ]
+}

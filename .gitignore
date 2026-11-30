@@ -1,0 +1,9 @@
+# Local backups, snapshots, logs, and generated plans (never commit personal PC state)
+backups/
+snapshots/
+logs/
+*.plan.txt
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

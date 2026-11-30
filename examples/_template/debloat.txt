@@ -1,0 +1,19 @@
+# <Brand> <Model> — Windows 10 / 11
+# Active lines = disabled/removed on this verified machine.
+# Commented lines (# type:target # KEPT: reason) = intentionally kept.
+
+# --- Safe Microsoft & Third-Party Bloat ---
+appx:Microsoft.BingNews                        # MSN/Bing News feed
+appx:Microsoft.BingWeather                     # MSN Weather feed
+service:DiagTrack                              # Windows diagnostic telemetry
+
+# --- OEM Bloat (Replace with items from your machine) ---
+# appx:ExampleVendor.PromoApp                  # Vendor promo app
+
+# --- Universal Tweaks Applied ---
+tweak:disable-bing-start-search                # Instant local Start Menu search
+tweak:disable-gamedvr                          # Turn off passive background capture
+
+# --- Intentionally Kept (Hardware, Controllers, Core Tools) ---
+# service:GameInputRedistService               # KEPT: Microsoft GameInput controller driver
+# service:XboxService                          # KEPT: GameInput controller support

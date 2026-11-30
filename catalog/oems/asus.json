@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "vendor": "ASUS",
+  "items": [
+    {
+      "id": "appx:B9ECED6F.ASUSPCAssistant",
+      "type": "appx",
+      "pattern": "B9ECED6F.ASUSPCAssistant*",
+      "name": "MyASUS",
+      "category": "ASUS OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "ASUS support, warranty, and battery care hub.",
+      "impact": "Keep if you use MyASUS for 80% battery limit or fan profiles (unless using lightweight G-Helper).",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:B9ECED6F.ArmouryCrate",
+      "type": "appx",
+      "pattern": "B9ECED6F.ArmouryCrate*",
+      "name": "ASUS Armoury Crate",
+      "category": "ASUS OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Heavy ASUS ROG/TUF gaming and RGB control suite.",
+      "impact": "Keep unless you have replaced it with G-Helper for fan/power control.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:B9ECED6F.ASUSGiftBox",
+      "type": "appx",
+      "pattern": "B9ECED6F.ASUSGiftBox*",
+      "name": "ASUS GiftBox (Promo Store)",
+      "category": "ASUS OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Sponsored promotional app offers preloaded on ASUS laptops.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:AsusAppService",
+      "type": "service",
+      "pattern": "AsusAppService",
+      "name": "ASUS App Service",
+      "category": "ASUS OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background helper for MyASUS promotional/update checks.",
+      "impact": "Keep if you actively use MyASUS; hardware Fn/fan driver (AsusSystemControlInterface) stays protected.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:ArmouryCrateControlInterface",
+      "type": "service",
+      "pattern": "ArmouryCrate*",
+      "name": "ASUS Armoury Crate Background Services",
+      "category": "ASUS OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Heavy background services for ASUS Armoury Crate overlays and RGB.",
+      "impact": "Keep if you rely on Armoury Crate for fan profiles; safe to disable if you use G-Helper.",
+      "needs_admin": true
+    }
+  ]
+}

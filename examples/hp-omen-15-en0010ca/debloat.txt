@@ -1,0 +1,81 @@
+# HP OMEN 15 (15-en0010ca / Board 8786) — Windows 11 Home
+# Active lines = disabled/removed on this verified machine.
+# Commented lines (# type:target # KEPT: reason) = intentionally kept.
+
+# --- HP OEM Bloat (Appx) ---
+appx:AD2F1837.HPJumpStarts                     # HP onboarding promo app
+appx:AD2F1837.HPPrivacySettings                # HP telemetry consent wrapper
+appx:AD2F1837.HPSupportAssistant               # Heavy HP background updater
+appx:AD2F1837.HPInc.EnergyStar                 # Static brochure app
+appx:AD2F1837.HPPCHardwareDiagnosticsWindows   # UEFI F2 diagnostics remain intact
+appx:AD2F1837.HPPrinterControl                 # Unused HP Smart printer app
+appx:AD2F1837.OMENLightStudio                  # Heavy RGB lighting add-on
+
+# --- Microsoft Consumer & Ads (Appx) ---
+appx:Microsoft.BingNews                        # MSN/Bing News feed
+appx:Microsoft.BingWeather                     # MSN Weather feed
+appx:Microsoft.BingSearch                      # Start Menu Bing search integration
+appx:Microsoft.BingWallpaper                   # Bing Wallpaper daemon
+appx:Microsoft.MicrosoftSolitaireCollection    # Ad-supported Solitaire
+appx:Microsoft.MicrosoftMahjong                # Preinstalled Mahjong
+appx:Clipchamp.Clipchamp                       # Preinstalled web video editor
+appx:Microsoft.MixedReality.Portal             # Deprecated VR portal
+appx:Microsoft.Print3D                         # Legacy 3D printing tool
+appx:Microsoft.PowerAutomateDesktop            # Unused enterprise automation tool
+appx:Microsoft.Windows.DevHome                 # Discontinued dev dashboard
+appx:Microsoft.Edge.GameAssist                 # Edge in-game overlay
+appx:Microsoft.WindowsFeedbackHub              # Feedback nag app
+appx:MicrosoftCorporationII.MicrosoftFamily    # Unused parental control app
+appx:MicrosoftCorporationII.QuickAssist        # Unused remote-help app
+appx:Microsoft.People                          # Legacy contacts app
+appx:Microsoft.Todos                           # Unused Microsoft To Do
+appx:MicrosoftWindows.Client.WebExperience     # Taskbar Widgets WebView2 feed
+appx:Microsoft.YourPhone                       # Unused Phone Link
+appx:MicrosoftWindows.CrossDevice              # Unused Phone Link helper
+appx:Microsoft.OutlookForWindows               # Unused New Outlook web client
+appx:microsoft.windowscommunicationsapps       # Legacy Mail & Calendar
+appx:Microsoft.Office.OneNote                  # Unused Store OneNote
+appx:Microsoft.MicrosoftOfficeHub              # Microsoft 365 upsell hub
+appx:Microsoft.MicrosoftStickyNotes            # Unused Sticky Notes
+
+# --- Xbox / Game Bar Apps (Optional — GameInput controllers kept!) ---
+appx:Microsoft.GamingApp                       # Unused PC Game Pass storefront
+appx:Microsoft.XboxApp                         # Legacy Xbox Console Companion
+appx:Microsoft.XboxGameOverlay                 # Unused Game Bar plugin
+appx:Microsoft.XboxGamingOverlay               # Unused Win+G overlay
+appx:Microsoft.XboxSpeechToTextOverlay         # Unused Xbox speech overlay
+appx:Microsoft.XboxOneSmartGlass               # Legacy SmartGlass app
+appx:Microsoft.GamingServices                  # Unused PC Game Pass DRM daemon
+
+# --- Telemetry & OEM Bloat Services ---
+service:HpTouchpointAnalyticsService           # HP Touchpoint telemetry
+service:HPPrintScanDoctorService               # Unused HP printer monitor
+service:HPAppHelperCap                         # HP Support Assistant helper
+service:HPDiagsCap                             # HP Diagnostics telemetry helper
+service:HPNetworkCap                           # HP Network telemetry helper
+service:HPSysInfoCap                           # HP System Info inventory helper
+service:GamingServices                         # Unused PC Game Pass service
+service:GamingServicesNet                      # Unused PC Game Pass network service
+service:AdobeARMservice                        # Adobe Acrobat background updater
+service:DiagTrack                              # Windows diagnostic telemetry
+
+# --- Bloat Scheduled Tasks ---
+task:OmenOverlay*                              # OMEN overlay background helper
+task:OmenInstallMonitor*                       # OMEN promo watcher
+task:SystemOptimizer                           # OMEN resident cleaner agent
+task:OneDrive*                                 # Unused OneDrive startup/update tasks
+task:RunPlatformExperienceHelper*              # Windows suggestions refresher
+task:LDCCServiceInstall                        # Unused Lenovo display task
+
+# --- Bloat Startup Entries ---
+startup:BingSvc                                # Bing Wallpaper startup daemon
+startup:BingWallpaperDaemon                    # Bing Wallpaper updater
+startup:TeamsMachineUninstaller*               # Stale classic Teams uninstaller
+
+# --- Intentionally Kept (Hardware, Controllers, Core Tools) ---
+# service:HPOmenCap                            # KEPT: OMEN fan/thermal/performance bridge
+# service:HPAudioSwitch                        # KEPT: HP headphone/speaker jack switch
+# service:GameInputRedistService               # KEPT: Microsoft GameInput controller driver
+# service:XboxService                          # KEPT: GameInput controller support
+# appx:AD2F1837.OMENAudioControl               # KEPT: OMEN audio control
+# appx:AD2F1837.HPSystemEventUtility           # KEPT: HP Fn hotkeys

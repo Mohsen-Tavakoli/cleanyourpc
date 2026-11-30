@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "vendor": "Third-Party Preloads",
+  "items": [
+    {
+      "id": "appx:SpotifyAB.SpotifyMusic",
+      "type": "appx",
+      "pattern": "SpotifyAB.SpotifyMusic",
+      "name": "Spotify (Preinstalled Store App)",
+      "category": "Third-Party Preloads",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Often bundled on fresh Windows installs.",
+      "impact": "Keep if you listen to Spotify.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:Disney.37853FC22B2CE",
+      "type": "appx",
+      "pattern": "Disney.*",
+      "name": "Disney+ Promo App",
+      "category": "Third-Party Preloads",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled streaming shortcut app.",
+      "impact": "None; browser playback is unaffected.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:BytedancePte.Ltd.TikTok",
+      "type": "appx",
+      "pattern": "*TikTok*",
+      "name": "TikTok Preload",
+      "category": "Third-Party Preloads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Sponsored TikTok shortcut preinstalled by Windows.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:king.com.CandyCrush*",
+      "type": "appx",
+      "pattern": "king.com.CandyCrush*",
+      "name": "Candy Crush Preload",
+      "category": "Third-Party Preloads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Sponsored casual game preinstalled on Windows.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:WildTangentGames",
+      "type": "appx",
+      "pattern": "*WildTangent*",
+      "name": "WildTangent Games Preload",
+      "category": "Third-Party Preloads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled OEM trial game portal.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:DropboxInc.Dropbox",
+      "type": "appx",
+      "pattern": "DropboxInc.Dropbox*",
+      "name": "Dropbox Promotion App",
+      "category": "Third-Party Preloads",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled OEM Dropbox trial/promo app.",
+      "impact": "Keep if you actively use Dropbox.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:7EE7776C.LinkedInforWindows",
+      "type": "appx",
+      "pattern": "*LinkedInforWindows*",
+      "name": "LinkedIn Preload",
+      "category": "Third-Party Preloads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled LinkedIn web shortcut app.",
+      "impact": "None; linkedin.com in your browser is unaffected.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:Booking.com",
+      "type": "appx",
+      "pattern": "*Booking.com*",
+      "name": "Booking.com Promo Shortcut",
+      "category": "Third-Party Preloads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Sponsored travel shortcut bundled on some OEM laptops.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:5A894077.McAfeeSecurity",
+      "type": "appx",
+      "pattern": "*McAfee*",
+      "name": "McAfee Preinstalled Trial App",
+      "category": "Third-Party Preloads",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled McAfee trial/promo Store app.",
+      "impact": "Keep if you actively pay for McAfee; otherwise Microsoft Defender covers you automatically.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:AdobeARMservice",
+      "type": "service",
+      "pattern": "AdobeARMservice",
+      "name": "Adobe Acrobat Update Service",
+      "category": "Third-Party Updaters",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Background auto-updater for Adobe Acrobat Reader.",
+      "impact": "Acrobat Reader still opens PDFs normally; you can update manually via Help -> Check for Updates.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:Adobe Acrobat Update Task",
+      "type": "task",
+      "pattern": "Adobe Acrobat Update Task",
+      "name": "Adobe Acrobat Scheduled Update Task",
+      "category": "Third-Party Updaters",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled background check for Adobe Reader updates.",
+      "impact": "Acrobat Reader continues working normally.",
+      "needs_admin": true
+    }
+  ]
+}

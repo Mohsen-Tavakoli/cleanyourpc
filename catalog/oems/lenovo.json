@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "vendor": "Lenovo",
+  "items": [
+    {
+      "id": "appx:E046963F.LenovoCompanion",
+      "type": "appx",
+      "pattern": "E046963F.LenovoCompanion*",
+      "name": "Lenovo Vantage (Consumer Hub)",
+      "category": "Lenovo OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Lenovo consumer control/promo hub.",
+      "impact": "Keep if you use Lenovo Vantage for Conservation Mode (battery limit) or Legion thermal modes.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:LenovoCorporation.LenovoID",
+      "type": "appx",
+      "pattern": "LenovoCorporation.LenovoID*",
+      "name": "Lenovo ID",
+      "category": "Lenovo OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Lenovo account sign-in promotional helper.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:E0469640.LenovoUtility",
+      "type": "appx",
+      "pattern": "E0469640.LenovoUtility*",
+      "name": "Lenovo Hotkeys / Utility",
+      "category": "Lenovo OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "On-screen CapsLock/Fn indicator utility.",
+      "impact": "Keep if you like Lenovo's on-screen CapsLock/Fn popups.",
+      "needs_admin": false
+    },
+    {
+      "id": "service:LenovoVantageService",
+      "type": "service",
+      "pattern": "LenovoVantageService",
+      "name": "Lenovo Vantage Service",
+      "category": "Lenovo OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background daemon for Lenovo Vantage updates and telemetry.",
+      "impact": "Keep if you actively use Lenovo Vantage.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:LDCCServiceInstall",
+      "type": "task",
+      "pattern": "LDCCServiceInstall",
+      "name": "Lenovo Display Control Center Installer Task",
+      "category": "Lenovo OEM Scheduled Tasks",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled installer/updater task for Lenovo Display Control Center.",
+      "impact": "Safe to disable unless you actively manage a Lenovo monitor via LDCC.",
+      "needs_admin": true
+    }
+  ]
+}
