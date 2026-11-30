@@ -18,11 +18,10 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator
-)
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$CleanYourPCVersion = Get-CleanYourPCVersion
+$isAdmin = Test-IsAdministrator
 
 function Get-FolderSizeMB {
     param([string]$FolderPath)

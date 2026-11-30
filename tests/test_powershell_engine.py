@@ -32,8 +32,8 @@ def run_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
 @unittest.skipUnless(IS_WINDOWS, "PowerShell engine tests require Windows")
 class TestPowerShellEngine(unittest.TestCase):
     def test_all_powershell_scripts_parse_without_syntax_errors(self) -> None:
-        ps_files = sorted(TOOLS_DIR.glob("*.ps1"))
-        self.assertGreaterEqual(len(ps_files), 3)
+        ps_files = sorted(TOOLS_DIR.rglob("*.ps1"))
+        self.assertGreaterEqual(len(ps_files), 7)
         for ps_file in ps_files:
             cmd = (
                 f"$e=$null; "
@@ -42,6 +42,20 @@ class TestPowerShellEngine(unittest.TestCase):
             )
             res = run_ps(["-Command", cmd])
             self.assertEqual(res.returncode, 0, f"Syntax error in {ps_file.name}:\n{res.stderr}")
+
+    def test_shared_common_library_helpers_work_when_dot_sourced(self) -> None:
+        common_ps = TOOLS_DIR / "lib" / "common.ps1"
+        ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        cmd = (
+            f". '{common_ps}'; "
+            f"$v = Get-CleanYourPCVersion; "
+            f"$rules = Load-ProtectedRules; "
+            f"$prot = Test-IsProtected -Type 'service' -TargetName 'WinDefend' -ProtectedRules $rules; "
+            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|RULES=$($rules.Count)\""
+        )
+        res = run_ps(["-Command", cmd])
+        self.assertEqual(res.returncode, 0, f"common.ps1 dot-source failed:\n{res.stderr}")
+        self.assertIn(f"VER={ver}|PROT=True|", res.stdout)
 
     def test_apply_profile_without_profile_path_is_refused(self) -> None:
         res = run_ps(["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-ApplyProfile", "-DryRun"])

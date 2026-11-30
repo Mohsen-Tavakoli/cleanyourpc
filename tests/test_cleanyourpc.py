@@ -47,7 +47,14 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/restore.ps1",
             "tools/cpu-boost.ps1",
             "tools/cleanup-storage.ps1",
+            "tools/lib/common.ps1",
+            "tools/lib/ui.ps1",
             "tools/cleanyourpc.py",
+            "tools/cyp_core/__init__.py",
+            "tools/cyp_core/catalog.py",
+            "tools/cyp_core/matcher.py",
+            "tools/cyp_core/compare.py",
+            "tools/cyp_core/ui.py",
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"Missing required project file: {rel}")
@@ -123,14 +130,30 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
         self.assertIn("tweak:disable-onedrive-sync-policy", ids)
 
     def test_single_source_version_matches_across_repo(self) -> None:
+        import cyp_core
+
         version_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertRegex(version_text, r"^\d+\.\d+\.\d+$", f"Invalid VERSION format: {version_text}")
         self.assertEqual(cleanyourpc.VERSION, version_text)
+        self.assertEqual(cyp_core.VERSION, version_text)
         bat_text = (REPO_ROOT / "CleanYourPC.bat").read_text(encoding="utf-8")
         self.assertIn("VERSION", bat_text, "CleanYourPC.bat must read from VERSION file")
+        common_ps = (TOOLS_DIR / "lib" / "common.ps1").read_text(encoding="utf-8")
+        self.assertIn("'VERSION'", common_ps, "tools/lib/common.ps1 must read from shared VERSION file")
         for ps_file in sorted(TOOLS_DIR.glob("*.ps1")):
             ps_text = ps_file.read_text(encoding="utf-8")
-            self.assertIn("'VERSION'", ps_text, f"{ps_file.name} must read from shared VERSION file")
+            self.assertTrue(
+                "'VERSION'" in ps_text or "lib\\common.ps1" in ps_text,
+                f"{ps_file.name} must read from shared VERSION file or dot-source lib\\common.ps1",
+            )
+
+    def test_cyp_core_modular_exports_are_aligned(self) -> None:
+        from cyp_core import catalog, compare, matcher, ui
+
+        self.assertIs(cleanyourpc.validate_repo, catalog.validate_repo)
+        self.assertIs(cleanyourpc.match_snapshot, matcher.match_snapshot)
+        self.assertIs(cleanyourpc.compare_snapshots, compare.compare_snapshots)
+        self.assertIs(cleanyourpc.print_beginners_guide, ui.print_beginners_guide)
 
     def test_ucpd_protected_tweaks_are_build_gated(self) -> None:
         tweaks = {t["id"]: t for t in cleanyourpc.load_tweaks_catalog()}

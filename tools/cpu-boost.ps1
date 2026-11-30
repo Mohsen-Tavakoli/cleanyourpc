@@ -22,10 +22,11 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$CleanYourPCVersion = Get-CleanYourPCVersion
 $SubProcessor       = '54533251-82be-4824-96c1-47b60b740d00'
-$BoostGuid    = 'be337238-0d82-4146-a960-4f3749d470c7'
+$BoostGuid          = 'be337238-0d82-4146-a960-4f3749d470c7'
 
 $modeMap = @{
     'Disabled'            = 0
@@ -43,21 +44,20 @@ $indexToName = @{
     6 = 'Efficient Aggressive At Guaranteed (6)'
 }
 
-$activeLine = powercfg /getactivescheme 2>$null
-if (-not ($activeLine -match '([0-9a-fA-F-]{36})')) {
+$activePlan = Get-ActivePowerPlan
+if (-not $activePlan) {
     Write-Error "Could not determine active Windows power scheme."
     exit 1
 }
-$activeGuid = $matches[1]
-$planName   = ($activeLine -replace '.*\((.+)\).*', '$1').Trim()
+$activeGuid = $activePlan.Guid
+$planName   = $activePlan.Name
 
 function Get-BoostIndices {
     param([string]$PlanGuid)
-    $out = (powercfg /query $PlanGuid $SubProcessor $BoostGuid 2>$null) -join "`n"
-    $ac = $null; $dc = $null
-    if ($out -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') { $ac = [Convert]::ToInt32($matches[1], 16) }
-    if ($out -match 'Current DC Power Setting Index:\s*0x([0-9a-fA-F]+)') { $dc = [Convert]::ToInt32($matches[1], 16) }
-    return [PSCustomObject]@{ AC = $ac; DC = $dc }
+    return [PSCustomObject]@{
+        AC = (Get-PowerAcIndex -SchemeGuid $PlanGuid -Subgroup $SubProcessor -Setting $BoostGuid)
+        DC = (Get-PowerDcIndex -SchemeGuid $PlanGuid -Subgroup $SubProcessor -Setting $BoostGuid)
+    }
 }
 
 function Format-ModeLabel {

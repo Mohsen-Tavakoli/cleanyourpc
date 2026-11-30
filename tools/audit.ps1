@@ -14,9 +14,10 @@ param(
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
-$RepoRoot           = Split-Path -Parent $PSScriptRoot
-$VersionFile        = Join-Path $RepoRoot 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$RepoRoot           = Get-CleanYourPCRepoRoot
+$CleanYourPCVersion = Get-CleanYourPCVersion
 
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  CleanYourPC v{0} — Read-Only PC Audit & Traps Report (100% Offline)" -f $CleanYourPCVersion) -ForegroundColor Cyan
@@ -241,18 +242,9 @@ if ($traps.Count -eq 0) {
 # --- 4. Optional Sanitized JSON Snapshot ---
 if ($SaveSnapshot -or $OutFile) {
     if (-not $OutFile) {
-        $snapDir = Join-Path $RepoRoot 'snapshots'
-        try {
-            New-Item -ItemType Directory -Path $snapDir -Force -ErrorAction Stop | Out-Null
-            $probe = Join-Path $snapDir ".write-test-$PID"
-            [System.IO.File]::WriteAllText($probe, '')
-            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
-        } catch {
-            $snapDir = Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') 'snapshots'
-            New-Item -ItemType Directory -Path $snapDir -Force | Out-Null
-        }
+        $snapDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'snapshots') -FallbackLeaf 'snapshots' -Quiet
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $OutFile = Join-Path $snapDir "snapshot-$stamp.json"
+        $OutFile = Get-UniquePath -BasePath (Join-Path $snapDir "snapshot-$stamp") -Extension '.json'
     } else {
         $parentDir = Split-Path -Parent $OutFile
         if ($parentDir) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }

@@ -14,9 +14,10 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$RepoRoot           = Split-Path -Parent $PSScriptRoot
-$VersionFile        = Join-Path $RepoRoot 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$RepoRoot           = Get-CleanYourPCRepoRoot
+$CleanYourPCVersion = Get-CleanYourPCVersion
 $BackupsDirs = @(
     (Join-Path $RepoRoot 'backups'),
     (Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') 'backups')
@@ -30,29 +31,6 @@ function Get-AllBackupFolders {
         }
     }
     return @($found | Sort-Object Name -Descending)
-}
-
-function Resolve-WritableLogsDir {
-    $preferred = Join-Path $RepoRoot 'logs'
-    try {
-        New-Item -ItemType Directory -Path $preferred -Force -ErrorAction Stop | Out-Null
-        $probe = Join-Path $preferred (".write-test-{0}" -f $PID)
-        [System.IO.File]::WriteAllText($probe, '')
-        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
-        return $preferred
-    } catch {
-        $fallback = Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') 'logs'
-        New-Item -ItemType Directory -Path $fallback -Force -ErrorAction SilentlyContinue | Out-Null
-        return $fallback
-    }
-}
-
-function Read-JsonArray {
-    param([string]$FilePath)
-    if (-not (Test-Path $FilePath)) { return @() }
-    $raw = Get-Content $FilePath -Raw -Encoding UTF8
-    if (-not $raw -or $raw.Trim() -in @('[]', 'null', '')) { return @() }
-    return @($raw | ConvertFrom-Json)
 }
 
 if ($ListBackups) {
@@ -106,16 +84,11 @@ if ($RestoreAll) {
     $targetDirs = @($all[0].FullName)
 }
 
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator
-)
+$isAdmin = Test-IsAdministrator
 
 if (-not $LogFile) {
-    $logsDir = Resolve-WritableLogsDir
-    $baseLog = Join-Path $logsDir ("restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    $LogFile = "$baseLog.log"
-    $n = 2
-    while (Test-Path $LogFile) { $LogFile = "${baseLog}-${n}.log"; $n++ }
+    $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -FallbackLeaf 'logs' -Quiet
+    $LogFile = Get-UniquePath -BasePath (Join-Path $logsDir ("restore-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) -Extension '.log'
 } else {
     $lp = Split-Path -Parent $LogFile
     if ($lp) { New-Item -ItemType Directory -Path $lp -Force | Out-Null }
@@ -124,11 +97,7 @@ if (-not $LogFile) {
 function Write-RestoreLog {
     param([string]$Message, [string]$Color = '')
     if ($Color) { Write-Host $Message -ForegroundColor $Color }
-    $safe = $Message
-    if ($env:USERPROFILE)  { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
-    if ($env:USERNAME)     { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
-    if ($env:COMPUTERNAME) { $safe = $safe -ireplace [regex]::Escape($env:COMPUTERNAME), '<PC>' }
-    Add-Content -Path $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe) -Encoding utf8 -ErrorAction SilentlyContinue
+    Write-CleanYourPCLog -Path $LogFile -Message $Message
 }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
