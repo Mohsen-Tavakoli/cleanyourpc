@@ -27,6 +27,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
         required = [
             "CleanYourPC.bat",
             "README.md",
+            "CHANGELOG.md",
             "PROMPT.md",
             "AGENTS.md",
             "CLAUDE.md",
@@ -38,6 +39,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "examples/_template/debloat.txt",
             "catalog/protected.json",
             "catalog/tweaks.json",
+            "catalog/oems/samsung.json",
             "tools/cleanyourpc.ps1",
             "tools/audit.ps1",
             "tools/restore.ps1",
@@ -45,6 +47,9 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"Missing required project file: {rel}")
+        readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("CleanYourTV", readme_text)
+        self.assertIn("Disclaimer", readme_text)
 
     def test_multi_oem_protected_guardrails_block_critical_targets(self) -> None:
         rules = cleanyourpc.load_protected_rules()
@@ -101,12 +106,14 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_tweaks_catalog_loads_and_covers_win10_and_win11(self) -> None:
         tweaks = cleanyourpc.load_tweaks_catalog()
-        self.assertGreaterEqual(len(tweaks), 8)
+        self.assertGreaterEqual(len(tweaks), 14)
         ids = {t["id"] for t in tweaks}
         self.assertIn("tweak:disable-bing-start-search", ids)
         self.assertIn("tweak:disable-gamedvr", ids)
         self.assertIn("tweak:fix-ac-pcie-aspm", ids)
         self.assertIn("tweak:fix-ac-min-cpu", ids)
+        self.assertIn("tweak:disable-advertising-id", ids)
+        self.assertIn("tweak:show-file-extensions", ids)
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
@@ -211,6 +218,33 @@ class TestCleanYourPCNegativeValidation(unittest.TestCase):
             errors = cleanyourpc.validate_repo(cat, ex)
             self.assertTrue(any("disables protected target" in e for e in errors), f"Got: {errors}")
 
+    def test_validator_rejects_invalid_service_action(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            (cat / "bad_action.json").write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "id": "service:TestSvc",
+                                "type": "service",
+                                "pattern": "TestSvc",
+                                "service_action": "nuke",
+                                "name": "Bad Action",
+                                "category": "Test",
+                                "tier": "safe",
+                                "os": ["win11"],
+                                "description": "Desc",
+                                "impact": "None",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("invalid service_action" in e for e in errors), f"Got: {errors}")
+
 
 class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
     SAMPLE_SNAPSHOT = {
@@ -258,6 +292,25 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         self.assertNotIn("appx:MicrosoftWindows.Client.CBS", deep_keys)
         self.assertNotIn("startup:SecurityHealth", deep_keys)
         self.assertNotIn("startup:RtkAudUService", deep_keys)
+
+    def test_manual_service_action_skips_already_manual_and_matches_auto(self) -> None:
+        snap_auto = {
+            "os": {"tag": "win11"},
+            "hardware": {},
+            "appx": [],
+            "services": [
+                {"name": "MapsBroker", "start_mode": "Auto", "state": "Running"},
+                {"name": "WerSvc", "start_mode": "Manual", "state": "Stopped"},
+            ],
+            "tasks": [{"name": "Microsoft Compatibility Appraiser", "state": "Ready"}],
+            "startup": [],
+        }
+        res = cleanyourpc.match_snapshot(snap_auto)
+        by_target = {m["target"]: m for m in res["matches"]}
+        self.assertIn("MapsBroker", by_target)
+        self.assertEqual(by_target["MapsBroker"]["service_action"], "manual")
+        self.assertNotIn("WerSvc", by_target, "Already-Manual service should be skipped")
+        self.assertIn("Microsoft Compatibility Appraiser", by_target)
 
     def test_parse_debloat_list_supports_tweaks_and_kept(self) -> None:
         sample = """

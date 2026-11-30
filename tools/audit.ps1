@@ -60,7 +60,18 @@ if ($servicesAll.Count -eq 0) {
     })
 }
 $runningSvcCount = @($servicesAll | Where-Object { $_.State -eq 'Running' }).Count
-$tasksAll = @(Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\Windows\*' -or $_.TaskName -like 'OneDrive*' -or $_.TaskName -like 'RunPlatformExperienceHelper*' })
+$telemetryTaskNames = @(
+    'Microsoft Compatibility Appraiser',
+    'ProgramDataUpdater',
+    'Consolidator',
+    'UsbCeip'
+)
+$tasksAll = @(Get-ScheduledTask | Where-Object {
+    $_.TaskPath -notlike '\Microsoft\Windows\*' -or
+    $_.TaskName -like 'OneDrive*' -or
+    $_.TaskName -like 'RunPlatformExperienceHelper*' -or
+    ($telemetryTaskNames -contains $_.TaskName)
+})
 
 $startupEntries = @()
 $runPaths = @(
@@ -134,6 +145,31 @@ foreach ($m in $monitors) {
     }
 }
 
+# 3e. Read-Only Classic Win32 OEM Trialware Check
+$win32Trialware = @()
+$trialPatterns = @('*McAfee*', '*ExpressVPN*', '*WildTangent*', '*CyberLink*', '*Dropbox Promotion*', '*Booking.com*')
+$uninstallPaths = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+foreach ($up in $uninstallPaths) {
+    Get-ItemProperty -Path $up -ErrorAction SilentlyContinue | ForEach-Object {
+        $dn = $_.DisplayName
+        if ($dn) {
+            foreach ($tp in $trialPatterns) {
+                if ($dn -like $tp) {
+                    if ($win32Trialware -notcontains $dn) { $win32Trialware += $dn }
+                    break
+                }
+            }
+        }
+    }
+}
+foreach ($wt in $win32Trialware) {
+    $traps += "Classic Win32 trial/promo program detected: '$wt'. Review in Settings -> Installed apps if you do not actively use or pay for it."
+}
+
 if ($traps.Count -eq 0) {
     Write-Host "  [OK] No common OEM power/capture/display traps detected!" -ForegroundColor Green
 } else {
@@ -183,13 +219,14 @@ if ($SaveSnapshot -or $OutFile) {
                 state = $_.State.ToString()
             }
         } | Sort-Object { $_.name })
-        startup        = @($startupEntries | ForEach-Object {
+        startup         = @($startupEntries | ForEach-Object {
             [ordered]@{
                 name  = $_.Name
                 scope = $_.Scope
             }
         } | Sort-Object { $_.name })
-        traps          = @($traps)
+        win32_trialware = @($win32Trialware | Sort-Object -Unique)
+        traps           = @($traps)
     }
 
     $json = $snapshot | ConvertTo-Json -Depth 5

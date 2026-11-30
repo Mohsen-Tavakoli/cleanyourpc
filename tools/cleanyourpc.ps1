@@ -25,6 +25,9 @@
     Non-interactively back up and apply all items listed in -ProfilePath (ideal for AI agents
     applying a user-approved plan or re-running a saved profile). Still enforces protected.json
     guardrails and creates a full backup; combine with -DryRun to preview without changes.
+.PARAMETER CreateRestorePoint
+    Attempt to create a native Windows System Restore Point (when running as Admin) in addition
+    to CleanYourPC's JSON backup snapshot before applying changes.
 .PARAMETER ExportProfile
     Optional output path to save selected items as a clean, sanitized `debloat.txt`.
 #>
@@ -37,8 +40,11 @@ param(
     [switch]$NonInteractive,
     [string]$ProfilePath,
     [switch]$ApplyProfile,
+    [switch]$CreateRestorePoint,
     [string]$ExportProfile
 )
+
+$CleanYourPCVersion = '0.2.0'
 
 if ($ApplyProfile -and -not $ProfilePath) {
     Write-Error "-ApplyProfile requires -ProfilePath <path/to/plan.txt>. CleanYourPC refuses blind non-interactive runs."
@@ -183,7 +189,7 @@ function Get-PowerAcIndex {
 # ------------------------------------------------------------------------------
 $modeLabel = if ($NonInteractive) { 'PREVIEW (Non-Interactive Read-Only)' } elseif ($ApplyProfile -and $DryRun) { 'PROFILE DRY-RUN (Preview Only)' } elseif ($ApplyProfile) { 'PROFILE APPLY (Auto-Backup)' } elseif ($DryRun) { 'DRY-RUN (Preview Only)' } else { 'APPLY (With Auto-Backup)' }
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  CleanYourPC  |  100% Offline  |  Win 10 & 11  |  Any PC Brand" -ForegroundColor Cyan
+Write-Host ("  CleanYourPC v{0}  |  100% Offline  |  Win 10 & 11  |  Any PC Brand" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  Mode  : {0} | Admin: {1} | Tier: {2}" -f $modeLabel, $isAdmin, $Tier) -ForegroundColor DarkGray
 Write-Host ""
@@ -286,8 +292,12 @@ foreach ($cat in $catalogItems) {
             })
         }
         'service' {
-            $matchesFound = @($installedSvcs | Where-Object { $_.Name -like $cat.pattern } | ForEach-Object {
-                [PSCustomObject]@{ Target = $_.Name; Detail = ("{0} [{1}/{2}]" -f $_.DisplayName, $_.StartMode, $_.State); Extra = $_ }
+            $svcAction = if ($cat.PSObject.Properties['service_action'] -and $cat.service_action) { $cat.service_action.ToLower() } else { 'disable' }
+            $matchesFound = @($installedSvcs | Where-Object {
+                ($_.Name -like $cat.pattern) -and
+                ($svcAction -ne 'manual' -or $_.StartMode -in @('Auto', 'Automatic'))
+            } | ForEach-Object {
+                [PSCustomObject]@{ Target = $_.Name; Detail = ("{0} [{1}/{2}]" -f $_.DisplayName, $_.StartMode, $_.State); Extra = $_; ServiceAction = $svcAction }
             })
         }
         'task' {
@@ -327,18 +337,21 @@ foreach ($cat in $catalogItems) {
         $needsAdminItem = [bool]$cat.needs_admin
         if ($cat.type -eq 'startup' -and $m.Extra.NeedsAdmin) { $needsAdminItem = $true }
 
+        $svcActVal = if ($m.PSObject.Properties['ServiceAction'] -and $m.ServiceAction) { $m.ServiceAction } else { 'disable' }
+
         $detected += [PSCustomObject]@{
-            Type        = $cat.type
-            Target      = $m.Target
-            Detail      = $m.Detail
-            Extra       = $m.Extra
-            Name        = $cat.name
-            Category    = $cat.category
-            Tier        = $cat.tier
-            Description = $cat.description
-            Impact      = $cat.impact
-            NeedsAdmin  = $needsAdminItem
-            Consensus   = (Get-ConsensusSummary -Type $cat.type -TargetName $m.Target -Consensus $consensus)
+            Type          = $cat.type
+            Target        = $m.Target
+            Detail        = $m.Detail
+            Extra         = $m.Extra
+            ServiceAction = $svcActVal
+            Name          = $cat.name
+            Category      = $cat.category
+            Tier          = $cat.tier
+            Description   = $cat.description
+            Impact        = $cat.impact
+            NeedsAdmin    = $needsAdminItem
+            Consensus     = (Get-ConsensusSummary -Type $cat.type -TargetName $m.Target -Consensus $consensus)
         }
     }
 }
@@ -744,6 +757,23 @@ $manifest = [ordered]@{
 Write-Host ""
 Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Cyan
 
+# Optional native Windows System Restore Point (when running as Admin)
+if ($isAdmin) {
+    $wantRp = $CreateRestorePoint
+    if (-not $ApplyProfile -and -not $wantRp) {
+        $rpAns = (Read-Host "Also create a native Windows System Restore Point before applying? [y/N]").Trim().ToLower()
+        if ($rpAns -eq 'y') { $wantRp = $true }
+    }
+    if ($wantRp) {
+        try {
+            Checkpoint-Computer -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+            Write-Host "  [RESTORE-POINT] Windows System Restore Point created." -ForegroundColor Green
+        } catch {
+            Write-Host ("  [INFO] System Restore Point skipped ({0}). JSON backup is still active." -f $_.Exception.Message) -ForegroundColor DarkGray
+        }
+    }
+}
+
 # ------------------------------------------------------------------------------
 # Step 2: Apply Selected Changes (Re-checking Protected Guardrails First!)
 # ------------------------------------------------------------------------------
@@ -771,18 +801,31 @@ foreach ($s in $selected) {
                 $applied++
             }
             'service' {
-                if ($s.Extra.State -eq 'Running') {
-                    Stop-Service -Name $s.Target -Force -ErrorAction SilentlyContinue
-                }
-                try {
-                    Set-Service -Name $s.Target -StartupType Disabled -ErrorAction Stop
-                } catch {
-                    $scOut = sc.exe config "$($s.Target)" start= disabled 2>&1
-                    if ($LASTEXITCODE -ne 0) {
-                        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Target)" -Name Start -Value 4 -ErrorAction Stop
+                $svcAction = if ($s.PSObject.Properties['ServiceAction'] -and $s.ServiceAction) { $s.ServiceAction } else { 'disable' }
+                if ($svcAction -eq 'manual') {
+                    try {
+                        Set-Service -Name $s.Target -StartupType Manual -ErrorAction Stop
+                    } catch {
+                        $scOut = sc.exe config "$($s.Target)" start= demand 2>&1
+                        if ($LASTEXITCODE -ne 0) {
+                            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Target)" -Name Start -Value 3 -ErrorAction Stop
+                        }
                     }
+                    Write-Host ("  [OK] Set Service to Manual (on-demand): {0}" -f $s.Target) -ForegroundColor Green
+                } else {
+                    if ($s.Extra.State -eq 'Running') {
+                        Stop-Service -Name $s.Target -Force -ErrorAction SilentlyContinue
+                    }
+                    try {
+                        Set-Service -Name $s.Target -StartupType Disabled -ErrorAction Stop
+                    } catch {
+                        $scOut = sc.exe config "$($s.Target)" start= disabled 2>&1
+                        if ($LASTEXITCODE -ne 0) {
+                            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Target)" -Name Start -Value 4 -ErrorAction Stop
+                        }
+                    }
+                    Write-Host ("  [OK] Disabled Service: {0}" -f $s.Target) -ForegroundColor Green
                 }
-                Write-Host ("  [OK] Disabled Service: {0}" -f $s.Target) -ForegroundColor Green
                 $applied++
             }
             'task' {

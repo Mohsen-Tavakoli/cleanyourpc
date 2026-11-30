@@ -22,11 +22,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_DIR = REPO_ROOT / "catalog"
 EXAMPLES_DIR = REPO_ROOT / "examples"
 
+VERSION = "0.2.0"
+
 VALID_ITEM_TYPES = {"appx", "service", "task", "startup"}
 VALID_PROFILE_TYPES = VALID_ITEM_TYPES | {"tweak"}
 VALID_TIERS = {"safe", "optional"}
 VALID_OS = {"win10", "win11"}
 VALID_TWEAK_KINDS = {"registry", "power_ac"}
+VALID_SERVICE_ACTIONS = {"disable", "manual"}
 
 
 def load_protected_rules(catalog_dir: Path = CATALOG_DIR) -> list[dict[str, str]]:
@@ -172,6 +175,11 @@ def match_snapshot(
     consensus_stats, total_profiles = load_examples_consensus(examples_dir)
     os_tag = snapshot.get("os", {}).get("tag", "win11")
 
+    service_modes = {
+        str(s["name"]).lower(): str(s.get("start_mode", "")).lower()
+        for s in snapshot.get("services", [])
+        if s.get("name")
+    }
     live_targets: dict[str, list[str]] = {
         "appx": [str(x) for x in snapshot.get("appx", [])],
         "service": [
@@ -205,9 +213,13 @@ def match_snapshot(
             continue
         ctype = cat["type"].lower()
         pat = cat["pattern"].lower()
+        svc_action = str(cat.get("service_action", "disable")).lower() if ctype == "service" else "disable"
         for target in live_targets.get(ctype, []):
             if not fnmatch.fnmatchcase(target.lower(), pat):
                 continue
+            if ctype == "service" and svc_action == "manual":
+                if service_modes.get(target.lower(), "") not in {"auto", "automatic"}:
+                    continue
             dedup = f"{ctype}:{target.lower()}"
             if dedup in seen:
                 continue
@@ -225,6 +237,7 @@ def match_snapshot(
                 {
                     "type": ctype,
                     "target": target,
+                    "service_action": svc_action,
                     "name": cat["name"],
                     "category": cat["category"],
                     "tier": cat["tier"],
@@ -350,6 +363,11 @@ def validate_repo(catalog_dir: Path = CATALOG_DIR, examples_dir: Path = EXAMPLES
             itype = it.get("type")
             if itype not in VALID_ITEM_TYPES:
                 errors.append(f"{rel} ({item_id}): invalid type '{itype}'")
+            if "service_action" in it:
+                if itype != "service":
+                    errors.append(f"{rel} ({item_id}): 'service_action' is only valid for type 'service'")
+                elif it.get("service_action") not in VALID_SERVICE_ACTIONS:
+                    errors.append(f"{rel} ({item_id}): invalid service_action '{it.get('service_action')}'")
             if it.get("tier") not in VALID_TIERS:
                 errors.append(f"{rel} ({item_id}): invalid tier '{it.get('tier')}'")
             for req_field in ("pattern", "name", "category", "description", "impact"):

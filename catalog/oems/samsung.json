@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "vendor": "Samsung",
+  "items": [
+    {
+      "id": "appx:SAMSUNGELECTRONICSCO.LTD.SamsungWelcome",
+      "type": "appx",
+      "pattern": "*SamsungWelcome*",
+      "name": "Samsung Welcome",
+      "category": "Samsung OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Samsung laptop onboarding and promotional guide app.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:SAMSUNGELECTRONICSCO.LTD.SamsungTips",
+      "type": "appx",
+      "pattern": "*SamsungTips*",
+      "name": "Samsung Tips",
+      "category": "Samsung OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Promotional Samsung Galaxy Book tips app.",
+      "impact": "None.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:SAMSUNGELECTRONICSCO.LTD.SamsungUpdate",
+      "type": "appx",
+      "pattern": "*SamsungUpdate*",
+      "name": "Samsung Update",
+      "category": "Samsung OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Samsung driver and BIOS updater utility.",
+      "impact": "Keep if you prefer automatic Samsung Galaxy Book BIOS/driver checks.",
+      "needs_admin": false
+    }
+  ]
+}

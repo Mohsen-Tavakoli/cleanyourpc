@@ -483,6 +483,44 @@
       "needs_admin": true
     },
     {
+      "id": "service:MapsBroker",
+      "type": "service",
+      "pattern": "MapsBroker",
+      "name": "Downloaded Maps Manager (Set to Manual)",
+      "category": "Background Service Optimization",
+      "tier": "safe",
+      "service_action": "manual",
+      "os": ["win10", "win11"],
+      "description": "Runs automatically at boot for offline Windows Maps even if you never use Maps.",
+      "impact": "Switched from Automatic to Manual (starts on demand if an app ever needs it). Fully reversible.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:WerSvc",
+      "type": "service",
+      "pattern": "WerSvc",
+      "name": "Windows Error Reporting Service (Set to Manual)",
+      "category": "Microsoft Telemetry & Feedback",
+      "tier": "optional",
+      "service_action": "manual",
+      "os": ["win10", "win11"],
+      "description": "Collects and uploads crash reports to Microsoft.",
+      "impact": "Switched to Manual so it does not linger at startup; Windows can still invoke it on demand.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:RemoteRegistry",
+      "type": "service",
+      "pattern": "RemoteRegistry",
+      "name": "Remote Registry Service",
+      "category": "Unused Windows Features",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Allows remote network users to modify this PC's registry.",
+      "impact": "Safer disabled on personal/home PCs; fully reversible.",
+      "needs_admin": true
+    },
+    {
       "id": "service:GamingServices",
       "type": "service",
       "pattern": "GamingServices",
@@ -529,6 +567,54 @@
       "description": "Background task that refreshes Windows suggestions/promotions.",
       "impact": "None.",
       "needs_admin": false
+    },
+    {
+      "id": "task:Microsoft Compatibility Appraiser",
+      "type": "task",
+      "pattern": "Microsoft Compatibility Appraiser",
+      "name": "Microsoft Compatibility Appraiser (CompatTelRunner)",
+      "category": "Microsoft Telemetry & Feedback",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Background compatibility telemetry scanner (CompatTelRunner.exe — notorious for random CPU/disk spikes).",
+      "impact": "Eliminates idle disk/CPU spikes; Windows Update and apps keep working normally. Fully reversible.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:ProgramDataUpdater",
+      "type": "task",
+      "pattern": "ProgramDataUpdater",
+      "name": "Application Experience ProgramDataUpdater",
+      "category": "Microsoft Telemetry & Feedback",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Collects and uploads installed program telemetry data to Microsoft.",
+      "impact": "Safe to disable; does not affect application compatibility.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:Consolidator",
+      "type": "task",
+      "pattern": "Consolidator",
+      "name": "Customer Experience Improvement Consolidator",
+      "category": "Microsoft Telemetry & Feedback",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Aggregates and sends Windows Customer Experience Improvement Program (CEIP) usage data.",
+      "impact": "Safe to disable; fully reversible.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:UsbCeip",
+      "type": "task",
+      "pattern": "UsbCeip",
+      "name": "USB Customer Experience Improvement Task",
+      "category": "Microsoft Telemetry & Feedback",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Collects USB device usage statistics for Microsoft CEIP.",
+      "impact": "Safe to disable; USB devices and controllers are completely unaffected.",
+      "needs_admin": true
     },
     {
       "id": "startup:BingSvc",

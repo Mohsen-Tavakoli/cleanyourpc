@@ -6,7 +6,8 @@ cd /d "%~dp0"
 :menu
 cls
 echo ========================================================================
-echo   CleanYourPC  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
+echo   CleanYourPC v0.2.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
+echo   Every change is opt-in, backed up, and reversible. Use at own risk.
 echo ========================================================================
 echo.
 echo   [1] Interactive 1-by-1 Preview (Dry-Run - changes NOTHING)

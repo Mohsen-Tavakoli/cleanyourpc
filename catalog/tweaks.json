@@ -143,6 +143,91 @@
       "setting": "PROCTHROTTLEMIN",
       "trigger_gt": 20,
       "value": 5
+    },
+    {
+      "id": "tweak:disable-advertising-id",
+      "name": "Disable Windows Advertising ID",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Stops apps from using your Windows Advertising ID to build cross-app ad profiles.",
+      "impact": "None. Equivalent to toggling off Advertising ID in Settings -> Privacy.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo", "name": "Enabled", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:disable-tailored-experiences",
+      "name": "Disable Microsoft Tailored Experiences",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Stops Microsoft from using diagnostic data to show personalized ads, tips, and recommendations.",
+      "impact": "None. Fully reversible.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy", "name": "TailoredExperiencesWithDiagnosticDataEnabled", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:disable-activity-history",
+      "name": "Disable Windows Activity History Sync",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Stops Windows from logging and uploading your app/document activity history to Microsoft.",
+      "impact": "None for local usage; disables cross-device Timeline/Activity upload.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "EnableActivityFeed", "type": "DWord", "value": 0 },
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "PublishUserActivities", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:disable-copilot-policy",
+      "name": "Disable Windows Copilot Integration Policy",
+      "category": "Windows Privacy & Ads",
+      "tier": "optional",
+      "os": ["win11"],
+      "needs_admin": false,
+      "description": "Turns off the built-in Windows 11 Copilot taskbar/shell integration via official user policy.",
+      "impact": "Keeps taskbar clean; web Copilot remains accessible in any browser. Fully reversible.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", "name": "TurnOffWindowsCopilot", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "id": "tweak:show-file-extensions",
+      "name": "Show File Extensions in File Explorer",
+      "category": "Explorer Quality of Life",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Displays full file extensions (.pdf, .exe, .ps1) in File Explorer.",
+      "impact": "Improves security (spots disguised executables) and makes file management clearer.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "HideFileExt", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:taskbar-end-task",
+      "name": "Enable 'End Task' on Taskbar Right-Click (Win11)",
+      "category": "Explorer Quality of Life",
+      "tier": "optional",
+      "os": ["win11"],
+      "needs_admin": false,
+      "description": "Adds a convenient 'End task' button when right-clicking frozen apps on the Windows 11 Taskbar.",
+      "impact": "No need to open Task Manager just to close a stuck app; official Windows 11 setting.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", "name": "TaskbarEndTask", "type": "DWord", "value": 1 }
+      ]
     }
   ]
 }
