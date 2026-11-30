@@ -36,6 +36,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "docs/DOS-AND-DONTS.md",
             "docs/RESTORE.md",
             "docs/GPU-UNDERVOLT.md",
+            "docs/USB-AND-WIFI-HEALTH.md",
             "examples/README.md",
             "examples/_template/README.md",
             "examples/_template/debloat.txt",
