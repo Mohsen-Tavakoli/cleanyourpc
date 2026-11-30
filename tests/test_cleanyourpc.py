@@ -340,9 +340,10 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         ],
         "tasks": [],
         "startup": [
-            {"name": "SecurityHealth", "scope": "HKLM"},
-            {"name": "RtkAudUService", "scope": "HKLM"},
-            {"name": "RandomUpdaterTray", "scope": "HKCU"},
+            {"name": "SecurityHealth", "scope": "HKLM", "enabled": True},
+            {"name": "RtkAudUService", "scope": "HKLM", "enabled": True},
+            {"name": "RandomUpdaterTray", "scope": "HKCU", "enabled": True},
+            {"name": "DisabledInTaskMgrApp", "scope": "HKCU", "enabled": False},
         ],
         "traps": [],
     }
@@ -362,6 +363,7 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         deep_keys = {f"{m['type']}:{m['target']}" for m in deep["matches"]}
         self.assertIn("appx:SomeRandomOEM.PromoWidget", deep_keys)
         self.assertIn("startup:RandomUpdaterTray", deep_keys)
+        self.assertNotIn("startup:DisabledInTaskMgrApp", deep_keys)
         self.assertNotIn("appx:Microsoft.WindowsStore", deep_keys)
         self.assertNotIn("appx:MicrosoftWindows.Client.CBS", deep_keys)
         self.assertNotIn("startup:SecurityHealth", deep_keys)

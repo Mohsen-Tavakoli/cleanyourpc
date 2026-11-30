@@ -239,6 +239,22 @@ class TestPowerShellEngine(unittest.TestCase):
         self.assertIn("User %TEMP%", res.stdout)
         self.assertIn("[DRY-RUN] Scan complete. Zero files were deleted.", res.stdout)
 
+    def test_audit_read_only_snapshot_includes_drivers_and_usb_wifi_health(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            snap_path = Path(td) / "audit-test.json"
+            res = run_ps(["-File", str(TOOLS_DIR / "audit.ps1"), "-OutFile", str(snap_path)])
+            self.assertEqual(res.returncode, 0, f"audit.ps1 failed:\n{res.stderr}")
+            self.assertIn("Offline Driver Health", res.stdout)
+            self.assertTrue(snap_path.is_file(), "Expected audit.ps1 -OutFile to write JSON snapshot")
+            raw = snap_path.read_text(encoding="utf-8-sig")
+            import json
+            data = json.loads(raw)
+            self.assertEqual(data.get("schema_version"), 3)
+            self.assertIn("drivers", data)
+            self.assertIn("pnp_errors", data)
+            self.assertIn("usb_wifi_health", data)
+            self.assertNotRegex(raw, r"S-1-5-21-\d+-\d+-\d+-\d+", "Snapshot must scrub Windows User SIDs")
+
     def test_powershell_banners_match_shared_version_file(self) -> None:
         ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         expected = f"CleanYourPC v{ver}"

@@ -45,7 +45,11 @@ def match_snapshot(
             for t in snapshot.get("tasks", [])
             if str(t.get("state", "")).lower() != "disabled"
         ],
-        "startup": [str(r["name"]) for r in snapshot.get("startup", [])],
+        "startup": [
+            str(r["name"])
+            for r in snapshot.get("startup", [])
+            if r.get("enabled", True) is not False
+        ],
     }
 
     matches: list[dict[str, Any]] = []

@@ -21,7 +21,9 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
             appx_cnt = len(snap.get("appx", []))
         startup_cnt = m.get("startup_count")
         if startup_cnt is None:
-            startup_cnt = len(snap.get("startup", []))
+            startup_cnt = sum(
+                1 for r in snap.get("startup", []) if r.get("enabled", True) is not False
+            )
         return {
             "ram_free_gb": m.get("ram_free_gb"),
             "c_free_gb": m.get("c_free_gb"),
