@@ -37,6 +37,19 @@
       "description": "Samsung driver and BIOS updater utility.",
       "impact": "Keep if you prefer automatic Samsung Galaxy Book BIOS/driver checks.",
       "needs_admin": false
+    },
+    {
+      "id": "service:ss_conn_service",
+      "type": "service",
+      "pattern": "ss_conn_service*",
+      "name": "Samsung Mobile Connectivity Service (Set to Manual)",
+      "category": "Samsung OEM Bloat",
+      "tier": "optional",
+      "service_action": "manual",
+      "os": ["win10", "win11"],
+      "description": "Samsung USB mobile phone connectivity service left running at boot even when no Samsung phone is connected.",
+      "impact": "Switching to Manual stops idle background usage while still starting on demand if you connect a Samsung phone.",
+      "needs_admin": true
     }
   ]
 }

@@ -150,6 +150,22 @@
       "value": 5
     },
     {
+      "id": "tweak:disable-ac-usb-selective-suspend",
+      "name": "Disable AC USB Selective Suspend (Fix Plugged-In USB Dropouts)",
+      "category": "Power & Hardware Traps",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Prevents Windows from putting USB ports to sleep while plugged into AC wall power (leaves battery/DC settings untouched).",
+      "impact": "Helps stop random mouse, keyboard, RGB peripheral, and USB audio DAC disconnects while plugged in.",
+      "learn_more": "Only changes plugged-in (AC) wall-power behavior — your laptop's battery/DC USB power saving stays completely untouched. Fully reversible via Restore.",
+      "kind": "power_ac",
+      "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3",
+      "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
+      "trigger_gt": 0,
+      "value": 0
+    },
+    {
       "id": "tweak:disable-advertising-id",
       "name": "Disable Windows Advertising ID",
       "category": "Windows Privacy & Ads",
@@ -259,7 +275,7 @@
       "needs_admin": true,
       "description": "Offloads GPU frame scheduling from the CPU to the GPU's own scheduler (HwSchMode = 2; requires reboot).",
       "impact": "Often reduces CPU overhead and improves frame pacing on NVIDIA GTX 16-series+/RTX and AMD RX 5000+ GPUs.",
-      "learn_more": "Safe and fully reversible via Restore (or Settings -> System -> Display -> Graphics -> Default graphics settings). If you stream with OBS on an older GPU and notice capture stutter, turn it back off.",
+      "learn_more": "Best suited for NVIDIA GTX 16-series+/RTX and AMD RX 5000+ GPUs. NVIDIA GTX 10-series (Pascal, e.g., GTX 1060/1070/1080) users should leave HAGS Off to avoid occasional micro-stutter or OBS capture hiccups. Safe and fully reversible via Restore (or Settings -> System -> Display -> Graphics -> Default graphics settings).",
       "kind": "registry",
       "actions": [
         { "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "name": "HwSchMode", "type": "DWord", "value": 2 }

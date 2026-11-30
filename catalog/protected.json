@@ -94,9 +94,14 @@
     { "type": "service", "pattern": "LITSSVC", "reason": "Lenovo Intelligent Thermal Solution hardware driver." },
     { "type": "service", "pattern": "DellPowerManager*", "reason": "Dell battery charge threshold and thermal profile driver." },
     { "type": "service", "pattern": "SurfaceService", "reason": "Microsoft Surface hardware integration service." },
+    { "type": "service", "pattern": "QcomWlanSrv", "reason": "Qualcomm/Atheros Wi-Fi hardware driver service." },
+    { "type": "service", "pattern": "AtherosSvc", "reason": "Qualcomm/Atheros Wi-Fi hardware driver service." },
+    { "type": "service", "pattern": "AdskLicensingService", "reason": "Autodesk desktop license service — disabling breaks AutoCAD, Fusion, and Maya." },
+    { "type": "service", "pattern": "FlexNet Licensing Service*", "reason": "FlexNet license manager required by CAD, MATLAB, and engineering software." },
 
     { "type": "startup", "pattern": "SecurityHealth*", "reason": "Windows Security tray icon." },
     { "type": "startup", "pattern": "RtkAud*", "reason": "Realtek Audio background service launcher." },
+    { "type": "startup", "pattern": "RTHDVCPL*", "reason": "Realtek HD Audio Manager tray launcher." },
     { "type": "startup", "pattern": "HPSEU_Host_Launcher", "reason": "HP System Event Utility Fn-key launcher." }
   ]
 }

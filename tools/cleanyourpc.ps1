@@ -51,45 +51,17 @@ param(
     [string]$LogFile
 )
 
-$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+. (Join-Path $PSScriptRoot 'lib\ui.ps1')
 
-function Resolve-WritableDir {
-    param([string]$PreferredPath, [string]$FallbackLeaf)
-    try {
-        New-Item -ItemType Directory -Path $PreferredPath -Force -ErrorAction Stop | Out-Null
-        $probe = Join-Path $PreferredPath (".write-test-{0}" -f $PID)
-        [System.IO.File]::WriteAllText($probe, '')
-        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
-        return $PreferredPath
-    } catch {
-        $fallback = Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') $FallbackLeaf
-        New-Item -ItemType Directory -Path $fallback -Force -ErrorAction SilentlyContinue | Out-Null
-        Write-Host ("  [INFO] Folder '{0}' is read-only; using '{1}' instead." -f $PreferredPath, $fallback) -ForegroundColor DarkGray
-        return $fallback
-    }
-}
-
-function Get-UniquePath {
-    param([string]$BasePath, [string]$Extension = '')
-    $candidate = "$BasePath$Extension"
-    $n = 2
-    while (Test-Path $candidate) {
-        $candidate = "${BasePath}-${n}${Extension}"
-        $n++
-    }
-    return $candidate
-}
+$RepoRoot           = Get-CleanYourPCRepoRoot
+$CleanYourPCVersion = Get-CleanYourPCVersion
+$CatalogDir         = Join-Path $RepoRoot 'catalog'
+$ExamplesDir        = Join-Path $RepoRoot 'examples'
 
 function Write-SessionLog {
     param([string]$Message)
-    if (-not $script:ActiveLogFile) { return }
-    $safe = $Message
-    if ($env:USERPROFILE)  { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
-    if ($env:USERNAME)     { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
-    if ($env:COMPUTERNAME) { $safe = $safe -ireplace [regex]::Escape($env:COMPUTERNAME), '<PC>' }
-    $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe
-    Add-Content -Path $script:ActiveLogFile -Value $line -Encoding utf8 -ErrorAction SilentlyContinue
+    Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $Message
 }
 
 $script:ActiveLogFile = $null
@@ -105,244 +77,10 @@ if ($ApplyProfile -and -not $ProfilePath) {
 }
 
 $ErrorActionPreference = 'Continue'
-$RepoRoot    = Split-Path -Parent $PSScriptRoot
-$CatalogDir  = Join-Path $RepoRoot 'catalog'
-$ExamplesDir = Join-Path $RepoRoot 'examples'
-
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator
-)
-
-# ------------------------------------------------------------------------------
-# Helpers: Load protected guardrails, catalog, tweaks, and examples consensus
-# ------------------------------------------------------------------------------
-function Load-ProtectedRules {
-    $path = Join-Path $CatalogDir 'protected.json'
-    if (-not (Test-Path $path)) {
-        throw "Missing safety guardrail file: $path. Refusing to continue."
-    }
-    $data = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
-    return @($data.rules)
-}
-
-function Test-IsProtected {
-    param([string]$Type, [string]$TargetName, [array]$ProtectedRules)
-    foreach ($r in $ProtectedRules) {
-        if ($r.type -eq $Type -and ($TargetName -like $r.pattern)) {
-            return $r.reason
-        }
-    }
-    return $null
-}
-
-function Load-CatalogItems {
-    $items = @()
-    $files = Get-ChildItem -Path $CatalogDir -Filter '*.json' -Recurse |
-        Where-Object { $_.Name -notin @('protected.json', 'tweaks.json') }
-    foreach ($f in $files) {
-        $doc = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($it in $doc.items) { $items += $it }
-    }
-    return $items
-}
-
-function Load-TweaksCatalog {
-    $path = Join-Path $CatalogDir 'tweaks.json'
-    if (-not (Test-Path $path)) { return @() }
-    $doc = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
-    return @($doc.tweaks)
-}
-
-function Load-ExamplesConsensus {
-    $stats = @{}
-    $totalProfiles = 0
-    if (-not (Test-Path $ExamplesDir)) {
-        return @{ Stats = $stats; Total = 0 }
-    }
-    $listFiles = Get-ChildItem -Path $ExamplesDir -Filter 'debloat*.txt' -Recurse -ErrorAction SilentlyContinue |
-        Where-Object { $_.Directory.Name -ne '_template' }
-    foreach ($lf in $listFiles) {
-        $totalProfiles++
-        $seenInFile = @{}
-        foreach ($rawLine in (Get-Content $lf.FullName -Encoding UTF8)) {
-            $line = $rawLine.Trim()
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
-
-            $isCommented = $false
-            if ($line.StartsWith('#')) {
-                $isCommented = $true
-                $line = $line.Substring(1).Trim()
-            }
-
-            if ($line -match '^(appx|service|task|startup|tweak):([^\s#]+)(?:\s*#\s*(.*))?$') {
-                $key = ($matches[1].ToLower() + ':' + $matches[2].ToLower())
-                $note = if ($matches[3]) { $matches[3].Trim() } else { '' }
-                if ($seenInFile.ContainsKey($key)) { continue }
-                $seenInFile[$key] = $true
-
-                if (-not $stats.ContainsKey($key)) {
-                    $stats[$key] = @{ Disabled = 0; Kept = 0; Note = $note }
-                }
-                if ($isCommented) { $stats[$key].Kept++ } else { $stats[$key].Disabled++ }
-                if (-not $stats[$key].Note -and $note) { $stats[$key].Note = $note }
-            }
-        }
-    }
-    return @{ Stats = $stats; Total = $totalProfiles }
-}
-
-function Get-ConsensusSummary {
-    param([string]$Type, [string]$TargetName, [hashtable]$Consensus)
-    if ($Consensus.Total -eq 0) { return "Offline catalog rule" }
-    $exactKey = ($Type.ToLower() + ':' + $TargetName.ToLower())
-    if ($Consensus.Stats.ContainsKey($exactKey)) {
-        $e = $Consensus.Stats[$exactKey]
-        return ("Disabled on {0}, Kept on {1} (of {2} tested PCs)" -f $e.Disabled, $e.Kept, $Consensus.Total)
-    }
-    foreach ($k in $Consensus.Stats.Keys) {
-        if ($k.StartsWith($Type.ToLower() + ':')) {
-            $pat = $k.Substring($Type.Length + 1)
-            if ($TargetName.ToLower() -like $pat) {
-                $e = $Consensus.Stats[$k]
-                return ("Disabled on {0}, Kept on {1} (of {2} tested PCs)" -f $e.Disabled, $e.Kept, $Consensus.Total)
-            }
-        }
-    }
-    return "Catalog rule (no tested profile match yet)"
-}
-
-function Get-RegValueState {
-    param([string]$Path, [string]$Name)
-    if (Test-Path $Path) {
-        try {
-            $item = Get-Item -Path $Path -ErrorAction Stop
-            if ($item.GetValueNames() -contains $Name) {
-                return [PSCustomObject]@{
-                    HasValue = $true
-                    Value    = $item.GetValue($Name)
-                    Type     = $item.GetValueKind($Name).ToString()
-                }
-            }
-        } catch {}
-    }
-    return [PSCustomObject]@{ HasValue = $false; Value = $null; Type = $null }
-}
-
-function Get-PowerAcIndex {
-    param([string]$SchemeGuid, [string]$Subgroup, [string]$Setting)
-    $out = (powercfg /query $SchemeGuid $Subgroup $Setting 2>$null) -join "`n"
-    if ($out -match 'Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)') {
-        return [Convert]::ToInt32($matches[1], 16)
-    }
-    return $null
-}
-
-function Show-BeginnersGuide {
-    Write-Host ""
-    Write-Host "========================================================================" -ForegroundColor Cyan
-    Write-Host ("  CleanYourPC v{0} — Offline Beginner's Guide & Plain-English Glossary" -f $CleanYourPCVersion) -ForegroundColor Cyan
-    Write-Host "========================================================================" -ForegroundColor Cyan
-    Write-Host ""
-    Write-Host "WHAT ARE THESE ITEM TYPES?" -ForegroundColor Yellow
-    Write-Host "  APPX (Store App)  : Preinstalled Windows Store apps (like Bing News or Solitaire)."
-    Write-Host "                      Removing one frees clutter; you can reinstall from Microsoft Store."
-    Write-Host "  SERVICE           : A background program that runs silently with Windows."
-    Write-Host "                      - 'Disable' turns it off completely (fully reversible)."
-    Write-Host "                      - 'Set to Manual' stops it wasting RAM at startup, while still"
-    Write-Host "                        allowing Windows to start it on demand if an app ever needs it."
-    Write-Host "  TASK              : A scheduled timer job (like background telemetry scans)."
-    Write-Host "                      Disabling stops it running automatically; never deletes files."
-    Write-Host "  STARTUP           : An entry that auto-launches a program when you sign in."
-    Write-Host "                      Removing it only stops auto-start; the program stays installed."
-    Write-Host "  TWEAK             : An official Windows setting (like turning off Start Menu Bing ads"
-    Write-Host "                      or fixing an OEM power plan). Exact previous values are saved."
-    Write-Host ""
-    Write-Host "WHAT DO THE SAFETY TIERS MEAN?" -ForegroundColor Yellow
-    Write-Host "  [SAFE]            : Recommended for almost everyone (telemetry, ads, promo clutter)."
-    Write-Host "  [OPTIONAL]        : Personal preference — keep it if you use that feature."
-    Write-Host "                      Tip: Pressing Enter ALWAYS chooses [K]eep (the safest default)."
-    Write-Host "  [PROTECTED]       : Hidden & hard-blocked automatically (Windows core, Store, codecs,"
-    Write-Host "                      antivirus, game controllers, laptop fan/Fn/audio drivers)."
-    Write-Host ""
-    Write-Host "HOW DO BACKUPS & UNDO WORK?" -ForegroundColor Yellow
-    Write-Host "  - Nothing changes until you finish reviewing and type YES."
-    Write-Host "  - Before changing anything, CleanYourPC saves a timestamped backup under backups\."
-    Write-Host "  - To undo everything anytime: run CleanYourPC.bat -> [5] Restore From Backup"
-    Write-Host "    (or run .\tools\restore.ps1 in PowerShell)."
-    Write-Host "  - Tip: Press [I] (or ?) on ANY item during review for an offline Info Card!"
-    Write-Host "========================================================================" -ForegroundColor Cyan
-}
-
-function Show-ItemInfoCard {
-    param([PSCustomObject]$Item)
-
-    $svcAct = if ($Item.PSObject.Properties['ServiceAction'] -and $Item.ServiceAction) { $Item.ServiceAction } else { 'disable' }
-    $typeExplain = switch ($Item.Type) {
-        'appx'    { "Store App (Appx): An installed Windows Store app. Removing it frees Start Menu clutter and background refresh overhead without touching your personal files." }
-        'service' {
-            if ($svcAct -eq 'manual') {
-                "Windows Service (Set to Manual): A background Windows component. Switching it from Automatic to Manual stops it wasting RAM at boot, while still letting Windows start it on demand if an app ever asks for it."
-            } else {
-                "Windows Service (Disable): A background Windows component. Disabling stops it from running; the service stays installed and can be re-enabled in 1 click via Restore."
-            }
-        }
-        'task'    { "Scheduled Task: A background timer job in Windows Task Scheduler. Disabling stops it from waking up on its own; nothing is deleted." }
-        'startup' { "Startup Entry: Automatically launches a program at Windows sign-in. Removing it ONLY stops auto-start — the program itself stays installed." }
-        'tweak'   {
-            if ($Item.Detail -eq 'power_ac') {
-                "AC Power Plan Setting: Adjusts plugged-in wall-power behavior only (battery/DC settings are left untouched)."
-            } else {
-                "Windows Registry Setting: Changes an official Windows setting or policy. CleanYourPC saves your exact previous value so Restore can revert it cleanly."
-            }
-        }
-        default   { "Windows configuration item." }
-    }
-
-    $recommendation = if ($Item.Category -like 'Uncataloged*') {
-        "Uncataloged item — ONLY disable if you recognize this program and know you do not use it. When unsure, press Enter to Keep."
-    } elseif ($Item.Tier -eq 'safe') {
-        "SAFE (Recommended for most PCs) — low risk, no impact on core Windows, Wi-Fi, antivirus, or hardware."
-    } else {
-        "OPTIONAL (Personal preference) — keep if you use this app or feature; press Enter to safely Keep."
-    }
-
-    $undoInfo = switch ($Item.Type) {
-        'appx'    { "Run Restore From Backup (attempts offline re-register), or reinstall anytime from Microsoft Store when online." }
-        'service' { "Run Restore From Backup (as Admin) — automatically restores exact original startup mode ($($Item.Extra.StartMode))." }
-        'task'    { "Run Restore From Backup — automatically re-enables the scheduled task." }
-        'startup' { "Run Restore From Backup — restores the exact Registry Run entry." }
-        'tweak'   { "Run Restore From Backup — restores your exact previous registry/power values automatically." }
-        default   { "Run Restore From Backup." }
-    }
-
-    Write-Host ""
-    Write-Host "  +--- OFFLINE INFO CARD ----------------------------------------------+" -ForegroundColor Magenta
-    Write-Host ("  | Item        : {0}" -f $Item.Name) -ForegroundColor White
-    Write-Host ("  | What type?  : {0}" -f $typeExplain) -ForegroundColor Gray
-    Write-Host ("  | Guidance    : {0}" -f $recommendation) -ForegroundColor Cyan
-    if ($Item.PSObject.Properties['LearnMore'] -and $Item.LearnMore) {
-        Write-Host ("  | Good to know: {0}" -f $Item.LearnMore) -ForegroundColor Green
-    }
-    Write-Host ("  | How to undo : {0}" -f $undoInfo) -ForegroundColor Yellow
-
-    # Exact technical detail line (helpful for power users & transparency)
-    if ($Item.Type -eq 'tweak' -and $Item.Extra.Kind -eq 'registry') {
-        Write-Host "  | Technical   : Registry changes:" -ForegroundColor DarkGray
-        foreach ($act in $Item.Extra.Actions) {
-            $prevText = if ($act.Previous.HasValue) { "$($act.Previous.Value)" } else { "<not set>" }
-            Write-Host ("  |   {0}\{1} : {2} -> {3}" -f $act.Path, $act.Name, $prevText, $act.NewValue) -ForegroundColor DarkGray
-        }
-    } elseif ($Item.Type -eq 'tweak' -and $Item.Extra.Kind -eq 'power_ac') {
-        Write-Host ("  | Technical   : powercfg AC {0}/{1} : {2} -> {3}" -f $Item.Extra.Subgroup, $Item.Extra.Setting, $Item.Extra.PreviousACValue, $Item.Extra.NewACValue) -ForegroundColor DarkGray
-    } elseif ($Item.Detail) {
-        Write-Host ("  | Technical   : {0}" -f $Item.Detail) -ForegroundColor DarkGray
-    }
-    Write-Host "  +--------------------------------------------------------------------+" -ForegroundColor Magenta
-    Write-Host ""
-}
+$isAdmin = Test-IsAdministrator
 
 if ($HelpGuide) {
-    Show-BeginnersGuide
+    Show-BeginnersGuide -Version $CleanYourPCVersion
     exit 0
 }
 
@@ -387,9 +125,21 @@ $installedTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Obje
 
 $installedStartup = @()
 $runPaths = @(
-    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $false },
-    @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $true },
-    @{ Path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $true }
+    @{
+        Path         = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        NeedsAdmin   = $false
+    },
+    @{
+        Path         = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        NeedsAdmin   = $true
+    },
+    @{
+        Path         = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
+        NeedsAdmin   = $true
+    }
 )
 foreach ($rp in $runPaths) {
     if (Test-Path $rp.Path) {
@@ -397,6 +147,7 @@ foreach ($rp in $runPaths) {
         if ($regItem) {
             foreach ($vn in $regItem.GetValueNames()) {
                 if ([string]::IsNullOrWhiteSpace($vn)) { continue }
+                if (-not (Test-StartupEntryEnabled -ApprovedPath $rp.ApprovedPath -EntryName $vn)) { continue }
                 $installedStartup += [PSCustomObject]@{
                     Name       = $vn
                     Path       = $rp.Path
@@ -409,7 +160,7 @@ foreach ($rp in $runPaths) {
     }
 }
 
-# Optional profile filter (with up-front protected.json safety screening)
+# Optional profile filter (with up-front protected.json safety screening; supports spaces in service/task names)
 $profileTargets = $null
 $profileBlockedCount = 0
 if ($ProfilePath) {
@@ -420,9 +171,10 @@ if ($ProfilePath) {
     $profileTargets = @()
     foreach ($rawLine in (Get-Content $ProfilePath -Encoding UTF8)) {
         $l = $rawLine.Trim()
-        if ($l -and -not $l.StartsWith('#') -and $l -match '^(appx|service|task|startup|tweak):([^\s#]+)') {
+        if ($l -and -not $l.StartsWith('#') -and $l -match '^(appx|service|task|startup|tweak):([^#]+?)(?:\s*#.*)?$') {
             $pType = $matches[1].ToLower()
-            $pTarget = $matches[2]
+            $pTarget = $matches[2].Trim()
+            if ([string]::IsNullOrWhiteSpace($pTarget)) { continue }
             if ($pType -ne 'tweak') {
                 $protReason = Test-IsProtected -Type $pType -TargetName $pTarget -ProtectedRules $protectedRules
                 if ($protReason) {
@@ -742,7 +494,7 @@ if ($ApplyProfile) {
 } else {
     Write-Host ""
     Write-Host "Review each item 1-by-1. Nothing changes until final confirmation." -ForegroundColor Cyan
-    Write-Host "Controls: [D]isable/Apply  [K]eep (Enter)  [I]nfo  [A]ll Safe  [S]kip cat  [H]elp  [Q]uit" -ForegroundColor DarkGray
+    Write-Host "Controls: [D]isable/Apply (or Y)  [K]eep (Enter)  [I]nfo  [A]ll Safe  [S]kip cat  [H]elp  [Q]uit" -ForegroundColor DarkGray
 
     $autoSelectSafe = $false
     $skippedCategories = @{}
@@ -779,7 +531,7 @@ if ($ApplyProfile) {
                 'i' { Show-ItemInfoCard -Item $item }
                 '?' { Show-ItemInfoCard -Item $item }
                 'h' { Show-BeginnersGuide }
-                'd' {
+                { $_ -in @('d', 'y', 'yes') } {
                     if ($item.NeedsAdmin -and -not $isAdmin -and -not $DryRun) {
                         Write-Host "  [WARN] Skipped: requires Administrator privileges." -ForegroundColor Yellow
                     } else {
@@ -808,7 +560,7 @@ if ($ApplyProfile) {
                     $i = $detected.Count
                     $decided = $true
                 }
-                default { Write-Host "  Please enter D, K, I (more info), A, S, H (glossary), or Q." -ForegroundColor Yellow }
+                default { Write-Host "  Please enter D (or Y), K, I (more info), A, S, H (glossary), or Q." -ForegroundColor Yellow }
             }
         }
     }
@@ -832,14 +584,13 @@ foreach ($s in $selected) {
 }
 
 if ($ExportProfile) {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $lines = @(
         "# Generated offline by CleanYourPC",
         "# Apply on a matching PC via: .\tools\cleanyourpc.ps1 -ProfilePath <this-file>",
         ""
     )
     foreach ($s in $selected) { $lines += ("{0}:{1}  # {2}" -f $s.Type, $s.Target, $s.Name) }
-    [System.IO.File]::WriteAllText($ExportProfile, ($lines -join "`n") + "`n", $utf8NoBom)
+    Write-Utf8NoBomFile -Path $ExportProfile -Content (($lines -join "`n") + "`n")
     Write-Host ("`n[EXPORT] Saved reusable profile to: {0}" -f $ExportProfile) -ForegroundColor Cyan
 }
 
@@ -924,13 +675,12 @@ foreach ($s in $selected) {
     }
 }
 
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'services.json'), ($svcBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'tasks.json'), ($taskBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'startup.json'), ($startupBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'appx.json'), ($appxBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'registry.json'), ($regBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'power.json'), ($powerBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'services.json') -Content ($svcBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'tasks.json') -Content ($taskBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'startup.json') -Content ($startupBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'appx.json') -Content ($appxBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'registry.json') -Content ($regBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'power.json') -Content ($powerBackup | ConvertTo-Json -Depth 4)
 
 $manifest = [ordered]@{
     version    = $CleanYourPCVersion
@@ -940,28 +690,30 @@ $manifest = [ordered]@{
     count      = $selected.Count
     items      = @($selected | ForEach-Object { "$($_.Type):$($_.Target)" })
 }
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $utf8NoBom)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'manifest.json') -Content ($manifest | ConvertTo-Json -Depth 4)
 
 Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
 Write-SessionLog ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $selected.Count, $stamp)
 
-# Optional native Windows System Restore Point (when running as Admin)
+# Optional native Windows System Restore Point (when running as Admin, bypassing 24h throttle)
 if ($isAdmin) {
     $wantRp = $CreateRestorePoint
     if (-not $ApplyProfile -and -not $wantRp) {
         $rpAns = (Read-Host "Also create a native Windows System Restore Point before applying? [y/N]").Trim().ToLower()
-        if ($rpAns -eq 'y') { $wantRp = $true }
+        if ($rpAns -eq 'y' -or $rpAns -eq 'yes') { $wantRp = $true }
     }
     if ($wantRp) {
-        try {
-            Checkpoint-Computer -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+        $rpResult = New-CleanYourPCRestorePoint -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -LogPath $script:ActiveLogFile
+        if ($rpResult.Status -eq 'Created') {
             Write-Host "  [RESTORE-POINT] Windows System Restore Point created." -ForegroundColor Green
-            Write-SessionLog "[RESTORE-POINT] Created Windows System Restore Point."
-        } catch {
-            Write-Host ("  [INFO] System Restore Point skipped ({0}). JSON backup is still active." -f $_.Exception.Message) -ForegroundColor DarkGray
-            Write-SessionLog ("[INFO] System Restore Point skipped: {0}" -f $_.Exception.Message)
+        } else {
+            Write-Host ("  [RESTORE-POINT] Failed ({0}). JSON backup is still active." -f $rpResult.Message) -ForegroundColor Yellow
         }
+    } else {
+        Write-SessionLog "[RESTORE-POINT] Skipped (not requested by user)."
     }
+} else {
+    Write-SessionLog "[RESTORE-POINT] Skipped (not running as Administrator)."
 }
 
 # ------------------------------------------------------------------------------

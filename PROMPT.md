@@ -37,9 +37,11 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   - Apply user-scope items (or all items if elevated): `.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile`
   - If Administrator privileges are needed for Windows Services, System Tasks, or HKLM/Power tweaks, give me that single copy-pasteable command to run in an Admin Terminal.
 
-### 4. Optional Power, Storage & Thermal Tuning (Ask First)
+### 4. Optional Power, Storage, USB/Wi-Fi & Driver Tuning (Ask First)
 - **CPU Boost Mode:** Check current state with `.\tools\cpu-boost.ps1 -Mode Status`. If the user wants cooler/quieter fans on a laptop, offer `EfficientAggressive` or `Disabled` (instant, zero third-party tools, reversible via `-Mode Aggressive`).
 - **Safe Storage Cleanup:** Preview recoverable space with `.\tools\cleanup-storage.ps1 -DryRun` before offering `%TEMP%` or Admin `DISM /StartComponentCleanup`.
+- **USB Dropouts & Wi-Fi Jitter:** Preview changes with `.\tools\usb-wifi-tune.ps1 -DryRun` (reversible via `.\tools\restore.ps1`) and consult `docs/USB-AND-WIFI-HEALTH.md` for physical USB controller splitting, Wi-Fi 7/6 interop, and mesh/browser checks.
+- **Pre-Update Driver Backup:** Before recommending any GPU, Wi-Fi, Bluetooth, or Chipset driver update, advise running `.\tools\driver-backup.ps1 -Action Backup -CreateRestorePoint` (100% offline `pnputil` backup & rollback).
 - **GPU Undervolting:** Never auto-edit MSI Afterburner configs. If the user asks about GPU heat/noise, follow `docs/GPU-UNDERVOLT.md` and run read-only `nvidia-smi` telemetry checks to distinguish power throttling from thermal throttling.
 
 ### 5. Verify & Optional Community Profile

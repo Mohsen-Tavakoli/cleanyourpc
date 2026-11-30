@@ -32,8 +32,8 @@ def run_ps(args: list[str]) -> subprocess.CompletedProcess[str]:
 @unittest.skipUnless(IS_WINDOWS, "PowerShell engine tests require Windows")
 class TestPowerShellEngine(unittest.TestCase):
     def test_all_powershell_scripts_parse_without_syntax_errors(self) -> None:
-        ps_files = sorted(TOOLS_DIR.glob("*.ps1"))
-        self.assertGreaterEqual(len(ps_files), 3)
+        ps_files = sorted(TOOLS_DIR.rglob("*.ps1"))
+        self.assertGreaterEqual(len(ps_files), 7)
         for ps_file in ps_files:
             cmd = (
                 f"$e=$null; "
@@ -42,6 +42,50 @@ class TestPowerShellEngine(unittest.TestCase):
             )
             res = run_ps(["-Command", cmd])
             self.assertEqual(res.returncode, 0, f"Syntax error in {ps_file.name}:\n{res.stderr}")
+
+    def test_shared_common_library_helpers_work_when_dot_sourced(self) -> None:
+        common_ps = TOOLS_DIR / "lib" / "common.ps1"
+        ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        cmd = (
+            f". '{common_ps}'; "
+            f"$v = Get-CleanYourPCVersion; "
+            f"$rules = Load-ProtectedRules; "
+            f"$prot = Test-IsProtected -Type 'service' -TargetName 'WinDefend' -ProtectedRules $rules; "
+            f"$obj = [ordered]@{{ enabled = $true; task = 'OneDrive Reporting Task-S-1-5-21-123456789-987654321-111222333-1001' }}; "
+            f"$cleanJson = (Protect-SanitizedObject -InputObject $obj) | ConvertTo-Json -Compress; "
+            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|JSON=$cleanJson\""
+        )
+        res = run_ps(["-Command", cmd])
+        self.assertEqual(res.returncode, 0, f"common.ps1 dot-source failed:\n{res.stderr}")
+        self.assertIn(f"VER={ver}|PROT=True|", res.stdout)
+        import json
+        json_part = res.stdout.strip().split("JSON=", 1)[1]
+        parsed = json.loads(json_part)
+        self.assertIs(parsed["enabled"], True)
+        self.assertEqual(parsed["task"], "OneDrive Reporting Task-<USER-SID>")
+
+    def test_driver_backup_restore_rejects_missing_and_empty_dirs(self) -> None:
+        missing = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Restore", "-BackupDir", "C:\\NonExistent\\CleanYourPC\\Drivers"])
+        self.assertNotEqual(missing.returncode, 0, "Expected driver-backup Restore to fail for missing dir")
+
+        with tempfile.TemporaryDirectory() as td:
+            empty = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Restore", "-BackupDir", td])
+            self.assertNotEqual(empty.returncode, 0, "Expected driver-backup Restore to fail for dir with no .inf files")
+
+    def test_driver_backup_list_and_dry_run_make_zero_changes(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        list_res = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"])
+        self.assertEqual(list_res.returncode, 0, f"driver-backup List failed:\n{list_res.stderr}")
+        self.assertIn("Exportable OEM Driver Packages", list_res.stdout)
+
+        dry_res = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Backup", "-DryRun"])
+        self.assertEqual(dry_res.returncode, 0, f"driver-backup DryRun failed:\n{dry_res.stderr}")
+        self.assertIn("[DRY-RUN] Preview complete.", dry_res.stdout)
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "driver-backup -DryRun must not create backup folders")
 
     def test_apply_profile_without_profile_path_is_refused(self) -> None:
         res = run_ps(["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-ApplyProfile", "-DryRun"])
@@ -61,6 +105,8 @@ class TestPowerShellEngine(unittest.TestCase):
                         "service:WinDefend",
                         "service:GameInputRedistService",
                         "service:HPOmenCap",
+                        "service:AMD External Events Utility",
+                        "service:FlexNet Licensing Service 64",
                         "appx:Microsoft.WindowsStore",
                     ]
                 )
@@ -82,6 +128,8 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("[BLOCKED] Profile requested protected target service:WinDefend", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target service:GameInputRedistService", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target service:HPOmenCap", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:AMD External Events Utility", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:FlexNet Licensing Service 64", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target appx:Microsoft.WindowsStore", res.stdout)
             self.assertIn("Found 0 actionable item(s)", res.stdout)
 
@@ -147,7 +195,7 @@ class TestPowerShellEngine(unittest.TestCase):
                 str(TOOLS_DIR / "cleanyourpc.ps1"),
                 "-DryRun",
             ],
-            input="i\nk\nq\n",
+            input="i\ny\nq\n",
             capture_output=True,
             text=True,
             timeout=45,
@@ -157,6 +205,7 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("OFFLINE INFO CARD", proc.stdout)
             self.assertIn("What type?", proc.stdout)
             self.assertIn("How to undo", proc.stdout)
+            self.assertIn("-> Queued.", proc.stdout)
 
     def test_sanitized_session_log_writes_and_scrubs_username(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -209,6 +258,33 @@ class TestPowerShellEngine(unittest.TestCase):
         self.assertIn("User %TEMP%", res.stdout)
         self.assertIn("[DRY-RUN] Scan complete. Zero files were deleted.", res.stdout)
 
+    def test_audit_read_only_snapshot_includes_drivers_and_usb_wifi_health(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            snap_path = Path(td) / "audit-test.json"
+            res = run_ps(["-File", str(TOOLS_DIR / "audit.ps1"), "-OutFile", str(snap_path)])
+            self.assertEqual(res.returncode, 0, f"audit.ps1 failed:\n{res.stderr}")
+            self.assertIn("Offline Driver Health", res.stdout)
+            self.assertTrue(snap_path.is_file(), "Expected audit.ps1 -OutFile to write JSON snapshot")
+            raw = snap_path.read_text(encoding="utf-8-sig")
+            import json
+            data = json.loads(raw)
+            self.assertEqual(data.get("schema_version"), 3)
+            self.assertIn("drivers", data)
+            self.assertIn("pnp_errors", data)
+            self.assertIn("usb_wifi_health", data)
+            self.assertNotRegex(raw, r"S-1-5-21-\d+-\d+-\d+-\d+", "Snapshot must scrub Windows User SIDs")
+
+    def test_usb_wifi_tune_dry_run_makes_zero_changes(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        res = run_ps(["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"])
+        self.assertEqual(res.returncode, 0, f"usb-wifi-tune -DryRun failed:\n{res.stderr}")
+        self.assertIn("[DRY-RUN] Preview complete.", res.stdout)
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "usb-wifi-tune -DryRun must not create backup folders")
+
     def test_powershell_banners_match_shared_version_file(self) -> None:
         ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         expected = f"CleanYourPC v{ver}"
@@ -217,6 +293,8 @@ class TestPowerShellEngine(unittest.TestCase):
             ["-File", str(TOOLS_DIR / "restore.ps1"), "-ListBackups"],
             ["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "Status"],
             ["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"],
+            ["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"],
+            ["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"],
         ):
             res = run_ps(args)
             self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")

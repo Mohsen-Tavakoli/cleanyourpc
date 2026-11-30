@@ -37,6 +37,79 @@
       "description": "Background helper for MSI Center modules.",
       "impact": "Keep if you use MSI Center for fan or battery control.",
       "needs_admin": true
+    },
+    {
+      "id": "task:MSI_Help_Desk_Agent",
+      "type": "task",
+      "pattern": "MSI_Help_Desk_Agent*",
+      "name": "MSI Help Desk Scheduled Agent",
+      "category": "MSI OEM Bloat",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled background check for MSI Help Desk support notifications.",
+      "impact": "Safe to disable; MSI drivers and BIOS updates remain available from msi.com.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:MSISCMTsk",
+      "type": "task",
+      "pattern": "MSISCMTsk*",
+      "name": "MSI System Control Manager Task",
+      "category": "MSI OEM Bloat",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Legacy MSI System Control Manager scheduled launcher.",
+      "impact": "Keep if you rely on MSI SCM on-screen Fn-key overlays on older MSI laptops.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:Micro Star SCM",
+      "type": "service",
+      "pattern": "Micro Star SCM",
+      "name": "MSI System Control Manager Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Legacy MSI System Control Manager background service for OSD/shortcut toggles.",
+      "impact": "Keep on older MSI laptops if you use MSI SCM Fn-key overlays; usually optional on MSI desktops.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:Killer Network Service",
+      "type": "service",
+      "pattern": "Killer Network Service",
+      "name": "Killer Networking Prioritization Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Killer packet-shaping and bandwidth prioritization engine bundled on MSI/Killer gaming boards.",
+      "impact": "Disabling stops aggressive traffic-shaping/Auto-Bandwidth throttling; leaves underlying Ethernet/Wi-Fi drivers (QcomWlanSrv/AtherosSvc) intact.",
+      "learn_more": "Older Killer suites can cap download speeds or cause gaming ping spikes via Prioritization Engine. Your actual Qualcomm/Atheros Wi-Fi driver services are hard-protected and untouched.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:xTendUtilityService",
+      "type": "service",
+      "pattern": "xTendUtilityService",
+      "name": "Killer xTend Utility Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Killer xTend service that turns a PC into a software Wi-Fi repeater/mesh extender.",
+      "impact": "Safe to disable unless you intentionally share your PC's internet as a Killer xTend repeater.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:xTendSoftAPService",
+      "type": "service",
+      "pattern": "xTendSoftAPService",
+      "name": "Killer xTend SoftAP Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Companion hotspot/SoftAP service for Killer xTend.",
+      "impact": "Safe to disable unless you actively use Killer xTend Wi-Fi sharing.",
+      "needs_admin": true
     }
   ]
 }

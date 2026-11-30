@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC v0.5.0 — Safe, Opt-In Storage Cleanup (%TEMP% & Optional Official DISM).
+    CleanYourPC — Safe, Opt-In Storage Cleanup (%TEMP% & Optional Official DISM).
 .DESCRIPTION
     100% offline, zero external dependencies. Scans recoverable temp space first and NEVER
     touches Documents, Desktop, Pictures, Downloads, OneDrive, or personal files.
@@ -18,11 +18,10 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
-$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-    [Security.Principal.WindowsBuiltInRole]::Administrator
-)
+. (Join-Path $PSScriptRoot 'lib\common.ps1')
+
+$CleanYourPCVersion = Get-CleanYourPCVersion
+$isAdmin = Test-IsAdministrator
 
 function Get-FolderSizeMB {
     param([string]$FolderPath)

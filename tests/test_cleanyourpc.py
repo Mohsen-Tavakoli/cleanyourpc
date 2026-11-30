@@ -36,6 +36,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "docs/DOS-AND-DONTS.md",
             "docs/RESTORE.md",
             "docs/GPU-UNDERVOLT.md",
+            "docs/USB-AND-WIFI-HEALTH.md",
             "examples/README.md",
             "examples/_template/README.md",
             "examples/_template/debloat.txt",
@@ -47,7 +48,16 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/restore.ps1",
             "tools/cpu-boost.ps1",
             "tools/cleanup-storage.ps1",
+            "tools/driver-backup.ps1",
+            "tools/usb-wifi-tune.ps1",
+            "tools/lib/common.ps1",
+            "tools/lib/ui.ps1",
             "tools/cleanyourpc.py",
+            "tools/cyp_core/__init__.py",
+            "tools/cyp_core/catalog.py",
+            "tools/cyp_core/matcher.py",
+            "tools/cyp_core/compare.py",
+            "tools/cyp_core/ui.py",
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).is_file(), f"Missing required project file: {rel}")
@@ -75,10 +85,15 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("service", "LITSSVC"),
             ("service", "DellPowerManagerService"),
             ("service", "SurfaceService"),
+            ("service", "QcomWlanSrv"),
+            ("service", "AtherosSvc"),
+            ("service", "AdskLicensingService"),
+            ("service", "FlexNet Licensing Service 64"),
             ("service", "ipfsvc"),
             ("service", "NVDisplay.ContainerLocalSystem"),
             # Protected Store & Hardware Apps
             ("appx", "Microsoft.WindowsStore"),
+            ("appx", "Microsoft.LanguageExperiencePacken-US"),
             ("appx", "Microsoft.Paint"),
             ("appx", "Microsoft.Windows.Photos"),
             ("appx", "NVIDIACorp.NVIDIAControlPanel"),
@@ -89,6 +104,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("appx", "Microsoft.HEIFImageExtension"),
             ("appx", "Microsoft.Winget.Source"),
             ("startup", "HPSEU_Host_Launcher"),
+            ("startup", "RTHDVCPL"),
         ]
         for item_type, target in must_block:
             reason = cleanyourpc.is_protected(item_type, target, rules)
@@ -105,32 +121,57 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("service", "DiagTrack"),
             ("service", "HpTouchpointAnalyticsService"),
             ("service", "DellDigitalDeliverySvc"),
+            ("service", "Killer Network Service"),
+            ("service", "xTendUtilityService"),
+            ("service", "Razer Game Manager Service 3"),
+            ("task", "MSI_Help_Desk_Agent"),
+            ("task", "Intel Telemetry 2 (x86)"),
+            ("startup", "MicrosoftEdgeAutoLaunch_12345"),
         ]:
             self.assertIsNone(cleanyourpc.is_protected(item_type, target, rules))
 
     def test_tweaks_catalog_loads_and_covers_win10_and_win11(self) -> None:
         tweaks = cleanyourpc.load_tweaks_catalog()
-        self.assertGreaterEqual(len(tweaks), 18)
-        ids = {t["id"] for t in tweaks}
-        self.assertIn("tweak:disable-bing-start-search", ids)
-        self.assertIn("tweak:disable-gamedvr", ids)
-        self.assertIn("tweak:fix-ac-pcie-aspm", ids)
-        self.assertIn("tweak:fix-ac-min-cpu", ids)
-        self.assertIn("tweak:disable-advertising-id", ids)
-        self.assertIn("tweak:show-file-extensions", ids)
-        self.assertIn("tweak:unhide-cpu-boost-mode", ids)
-        self.assertIn("tweak:enable-hags", ids)
-        self.assertIn("tweak:disable-onedrive-sync-policy", ids)
+        self.assertGreaterEqual(len(tweaks), 19)
+        by_id = {t["id"]: t for t in tweaks}
+        self.assertIn("tweak:disable-bing-start-search", by_id)
+        self.assertIn("tweak:disable-gamedvr", by_id)
+        self.assertIn("tweak:fix-ac-pcie-aspm", by_id)
+        self.assertIn("tweak:fix-ac-min-cpu", by_id)
+        self.assertIn("tweak:disable-ac-usb-selective-suspend", by_id)
+        self.assertEqual(by_id["tweak:disable-ac-usb-selective-suspend"]["kind"], "power_ac")
+        self.assertIn("tweak:disable-advertising-id", by_id)
+        self.assertIn("tweak:show-file-extensions", by_id)
+        self.assertIn("tweak:unhide-cpu-boost-mode", by_id)
+        self.assertIn("tweak:enable-hags", by_id)
+        self.assertIn("GTX 10-series", by_id["tweak:enable-hags"].get("learn_more", ""))
+        self.assertIn("tweak:disable-onedrive-sync-policy", by_id)
 
     def test_single_source_version_matches_across_repo(self) -> None:
+        import cyp_core
+
         version_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         self.assertRegex(version_text, r"^\d+\.\d+\.\d+$", f"Invalid VERSION format: {version_text}")
         self.assertEqual(cleanyourpc.VERSION, version_text)
+        self.assertEqual(cyp_core.VERSION, version_text)
         bat_text = (REPO_ROOT / "CleanYourPC.bat").read_text(encoding="utf-8")
         self.assertIn("VERSION", bat_text, "CleanYourPC.bat must read from VERSION file")
+        common_ps = (TOOLS_DIR / "lib" / "common.ps1").read_text(encoding="utf-8")
+        self.assertIn("'VERSION'", common_ps, "tools/lib/common.ps1 must read from shared VERSION file")
         for ps_file in sorted(TOOLS_DIR.glob("*.ps1")):
             ps_text = ps_file.read_text(encoding="utf-8")
-            self.assertIn("'VERSION'", ps_text, f"{ps_file.name} must read from shared VERSION file")
+            self.assertTrue(
+                "'VERSION'" in ps_text or "lib\\common.ps1" in ps_text,
+                f"{ps_file.name} must read from shared VERSION file or dot-source lib\\common.ps1",
+            )
+
+    def test_cyp_core_modular_exports_are_aligned(self) -> None:
+        from cyp_core import catalog, compare, matcher, ui
+
+        self.assertIs(cleanyourpc.validate_repo, catalog.validate_repo)
+        self.assertIs(cleanyourpc.match_snapshot, matcher.match_snapshot)
+        self.assertIs(cleanyourpc.compare_snapshots, compare.compare_snapshots)
+        self.assertIs(cleanyourpc.print_beginners_guide, ui.print_beginners_guide)
 
     def test_ucpd_protected_tweaks_are_build_gated(self) -> None:
         tweaks = {t["id"]: t for t in cleanyourpc.load_tweaks_catalog()}
@@ -140,7 +181,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
-        self.assertEqual(total_profiles, 1, "Expected examples/_template to be excluded from profile count")
+        self.assertEqual(total_profiles, 2, "Expected 2 verified profiles with examples/_template excluded")
 
 
 class TestCleanYourPCNegativeValidation(unittest.TestCase):
@@ -241,6 +282,32 @@ class TestCleanYourPCNegativeValidation(unittest.TestCase):
             errors = cleanyourpc.validate_repo(cat, ex)
             self.assertTrue(any("disables protected target" in e for e in errors), f"Got: {errors}")
 
+    def test_validator_rejects_example_disabling_space_named_protected_service(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            (cat / "protected.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "rules": [
+                            {"type": "service", "pattern": "FlexNet Licensing Service*", "reason": "CAD license"},
+                            {"type": "service", "pattern": "AMD External Events Utility", "reason": "AMD display"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            pc = ex / "bad-space-pc"
+            pc.mkdir()
+            (pc / "debloat.txt").write_text(
+                "service:FlexNet Licensing Service 64  # bad\n"
+                "service:AMD External Events Utility   # bad\n",
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("flexnet licensing service 64" in e for e in errors), f"Got: {errors}")
+            self.assertTrue(any("amd external events utility" in e for e in errors), f"Got: {errors}")
+
     def test_validator_rejects_invalid_service_action(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cat, ex = self._make_temp_repo(Path(td))
@@ -316,9 +383,10 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         ],
         "tasks": [],
         "startup": [
-            {"name": "SecurityHealth", "scope": "HKLM"},
-            {"name": "RtkAudUService", "scope": "HKLM"},
-            {"name": "RandomUpdaterTray", "scope": "HKCU"},
+            {"name": "SecurityHealth", "scope": "HKLM", "enabled": True},
+            {"name": "RtkAudUService", "scope": "HKLM", "enabled": True},
+            {"name": "RandomUpdaterTray", "scope": "HKCU", "enabled": True},
+            {"name": "DisabledInTaskMgrApp", "scope": "HKCU", "enabled": False},
         ],
         "traps": [],
     }
@@ -338,6 +406,7 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         deep_keys = {f"{m['type']}:{m['target']}" for m in deep["matches"]}
         self.assertIn("appx:SomeRandomOEM.PromoWidget", deep_keys)
         self.assertIn("startup:RandomUpdaterTray", deep_keys)
+        self.assertNotIn("startup:DisabledInTaskMgrApp", deep_keys)
         self.assertNotIn("appx:Microsoft.WindowsStore", deep_keys)
         self.assertNotIn("appx:MicrosoftWindows.Client.CBS", deep_keys)
         self.assertNotIn("startup:SecurityHealth", deep_keys)
@@ -364,14 +433,50 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
 
     def test_parse_debloat_list_supports_tweaks_and_kept(self) -> None:
         sample = """
-        appx:Microsoft.BingNews         # Bing News
-        tweak:disable-bing-start-search # Local search only
-        # service:AsusSystemControlInterfaceV3  # KEPT: ASUS Fn/fan driver
+        appx:Microsoft.BingNews                   # Bing News
+        service:Killer Network Service            # Space-named service
+        task:Microsoft Compatibility Appraiser    # Space-named task
+        tweak:disable-bing-start-search           # Local search only
+        # service:AsusSystemControlInterfaceV3    # KEPT: ASUS Fn/fan driver
+        # service:FlexNet Licensing Service 64    # KEPT: CAD licensing
         """
         disabled, kept = cleanyourpc.parse_debloat_list(sample)
         self.assertIn("appx:microsoft.bingnews", disabled)
+        self.assertIn("service:killer network service", disabled)
+        self.assertIn("task:microsoft compatibility appraiser", disabled)
         self.assertIn("tweak:disable-bing-start-search", disabled)
         self.assertIn("service:asussystemcontrolinterfacev3", kept)
+        self.assertIn("service:flexnet licensing service 64", kept)
+
+    def test_compare_and_match_handle_disabled_startup_and_null_fields(self) -> None:
+        before = {
+            "os": {"tag": "win11"},
+            "hardware": None,
+            "appx": None,
+            "services": None,
+            "tasks": None,
+            "startup": [
+                {"name": "UpdaterA", "enabled": True},
+                {"name": "AlreadyOff", "enabled": False},
+            ],
+            "traps": None,
+        }
+        after = {
+            "os": {"tag": "win11"},
+            "appx": [],
+            "services": [],
+            "tasks": [],
+            "startup": [
+                {"name": "UpdaterA", "enabled": False},
+                {"name": "AlreadyOff", "enabled": False},
+            ],
+        }
+        matched = cleanyourpc.match_snapshot(before, include_unknown=True)
+        self.assertEqual([m["target"] for m in matched["matches"]], ["UpdaterA"])
+
+        diff = cleanyourpc.compare_snapshots(before, after)
+        self.assertEqual(diff["deltas"]["startup_count"], -1)
+        self.assertEqual(diff["removed_startup"], ["UpdaterA"])
 
     def test_cli_validate_and_match_json_and_interactive_export(self) -> None:
         val = subprocess.run([sys.executable, str(CLI_SCRIPT), "validate"], capture_output=True, text=True)
@@ -394,10 +499,10 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             self.assertIn("Microsoft.BingNews", targets)
             self.assertIn("SomeRandomOEM.PromoWidget", targets)
 
-            # Simulate interactive 1-by-1: press [I]nfo and [H]elp on 1st item, disable 1st, keep 2nd, quit
+            # Simulate interactive 1-by-1: press [I]nfo and [H]elp on 1st item, queue 1st via Y alias, keep 2nd, quit
             int_res = subprocess.run(
                 [sys.executable, str(CLI_SCRIPT), "interactive", str(snap_file), "--out", str(plan_file)],
-                input="i\nh\nd\nk\nq\n",
+                input="i\nh\ny\nk\nq\n",
                 capture_output=True,
                 text=True,
             )

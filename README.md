@@ -37,9 +37,9 @@ Windows 10 and 11 ship with preinstalled Store apps, background telemetry tasks 
 | **1. Audit** | Scans your live PC read-only (Appx apps, services, scheduled tasks, startup entries, OEM AC power settings, HDMI refresh caps, and classic Win32 trialware). |
 | **2. Review 1-by-1** | Shows every detected item in plain English (`Safe` first, then `Optional`). Press **`[I]`** on any item for an offline Info Card explaining what it is, whether it affects Wi-Fi/USB/apps, and how to undo it. |
 | **3. Back up** | Saves your exact pre-change services, scheduled tasks, startup keys, registry values, and AC power settings to `backups/backup-<timestamp>/` (plus an optional Windows System Restore Point). |
-| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `90` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
+| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `95` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
 
-**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 90 hard-blocked guardrails, and a 1-command restore if you change your mind.**
+**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 95 hard-blocked guardrails, and a 1-command restore if you change your mind.**
 
 ---
 
@@ -60,11 +60,13 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 - **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing**.
 - **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
-- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `90` protected rules).
-- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot (`BIOS`/driver age, Hz mismatch, NVIDIA telemetry, Win32 trialware).
-- **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0.
+- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `95` protected rules).
+- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot (offline Driver Health table, `BIOS`/GPU/Wi-Fi/Chipset driver age, USB/NDIS/Wi-Fi/low-disk traps, Hz mismatch, NVIDIA telemetry, Win32 trialware).
+- **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0 (including USB/Wi-Fi tuner backups).
 - **`[6]` CPU Boost Mode Switcher** — switch AC CPU boost (`Efficient Aggressive` / `Disabled` / `Aggressive`) natively with zero third-party drivers.
 - **`[7]` Safe Storage Cleanup** — preview & clear `%TEMP%` + optional official `DISM` cache (never touches personal files).
+- **`[8]` USB & Wi-Fi Low-Jitter Tuner** — opt-in, backed-up USB power-off, orphaned OEM NDIS filter unbind, and dynamic Wi-Fi low-jitter tuning (reversible via `[5]` Restore).
+- **`[9]` Pre-Update Driver Backup & Rollback** — 100% offline `pnputil` OEM `.inf` driver export/reinstall + System Restore Point before updating drivers.
 - **`[H]` Beginner's Guide & Plain-English Glossary** — 1-screen offline explainer before you start.
 
 ---
@@ -99,7 +101,7 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 ```text
 ========================================================================
-  CleanYourPC v0.3.0 — Offline Beginner's Guide & Plain-English Glossary
+  CleanYourPC v0.6.0 — Offline Beginner's Guide & Plain-English Glossary
 ========================================================================
 
 WHAT ARE THESE ITEM TYPES?
@@ -130,7 +132,7 @@ WHAT DO THE SAFETY TIERS MEAN?
 
 ## Safety guardrails
 
-CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`90` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
+CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`95` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
 
 - **Core Windows OS, Store, Media Codecs & Utilities:** `Microsoft.WindowsStore`, `WinAppRuntime`, `Winget.Source`, `HEVC`/`HEIF`/`AVC`/`VP9`/`AV1` codecs, Edge WebView, Terminal, Calculator, Notepad, Snipping Tool, Paint, Photos, Camera.
 - **Windows Defender & Third-Party Antivirus:** `WinDefend`, `SecurityHealthService`, `Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`.
@@ -149,7 +151,8 @@ Every verified profile under [`examples/`](examples/README.md) improves offline 
 | Brand | Model | OS | Measured Result |
 |---|---|---|---|
 | **HP** | [OMEN 15 (`15-en0010ca`)](examples/hp-omen-15-en0010ca/README.md) | Windows 11 Home | **+5.7 GB** idle RAM freed, **-28** services, **-39** Appx, OEM AC power traps fixed |
-| **Dell / Lenovo / ASUS / Acer / MSI / Samsung / Custom** | *Add your PC!* | Win 10 / 11 | Copy [`examples/_template/`](examples/_template/README.md) and open a PR |
+| **MSI** | [Z270 Gaming Aegis X3 (`MS-B909`)](examples/msi-aegis-x3-win10/README.md) | Windows 10 Enterprise | **+2.37 GB** idle RAM freed, **+9.16 GB** `C:` freed, **-16** Appx, **35/35** applied (`0` failed) |
+| **Dell / Lenovo / ASUS / Acer / Samsung / Custom** | *Add your PC!* | Win 10 / 11 | Copy [`examples/_template/`](examples/_template/README.md) and open a PR |
 
 ---
 
@@ -188,10 +191,12 @@ See **[docs/RESTORE.md](docs/RESTORE.md)** for full recovery details.
 .\tools\audit.ps1 -SaveSnapshot                                          # Read-only audit + sanitized snapshot
 .\tools\cpu-boost.ps1 -Mode Status                                       # Check/switch CPU boost mode (AMD & Intel)
 .\tools\cleanup-storage.ps1 -DryRun                                      # Preview safe %TEMP%/DISM storage cleanup
+.\tools\usb-wifi-tune.ps1 -DryRun                                        # Preview reversible USB/Wi-Fi low-jitter tuning
+.\tools\driver-backup.ps1 -Action List                                   # List / back up / restore OEM .inf drivers offline
 .\tools\restore.ps1 -ListBackups                                         # Inspect backups (or -RestoreAll)
 ```
 
-Also see **[docs/GPU-UNDERVOLT.md](docs/GPU-UNDERVOLT.md)** for a safety-first, step-by-step MSI Afterburner undervolting guide.
+Also see **[docs/GPU-UNDERVOLT.md](docs/GPU-UNDERVOLT.md)** (safe MSI Afterburner undervolting guide) and **[docs/USB-AND-WIFI-HEALTH.md](docs/USB-AND-WIFI-HEALTH.md)** (offline USB dropout, Wi-Fi 7/6 interop, mesh ping-pong & driver rollback guide).
 
 ```bash
 # Zero-dependency Python 3 parity (Windows / macOS / Linux)
