@@ -2,6 +2,31 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.6.0] — 2026-11-30
+
+### Added
+- **Shared Core Libraries (`#4`):**
+  - PowerShell shared modules: `tools/lib/common.ps1` (single-source `VERSION`, admin check, writable-dir fallback, SID/PII sanitizer, `New-CleanYourPCRestorePoint`, power & catalog helpers) and `tools/lib/ui.ps1` (banners, Beginner's Guide, offline Info Cards).
+  - Python shared package: `tools/cyp_core/{catalog,matcher,compare,ui}.py`, keeping `tools/cleanyourpc.py` as a clean, backwards-compatible CLI entrypoint.
+- **100% Offline Driver Health Audit & USB/Wi-Fi/Low-Disk Traps (`#1`):**
+  - Expanded `tools/audit.ps1` (`schema_version: 3`) with a 100% offline **Driver Health Table** (`GPU`, `Wi-Fi`, `Bluetooth`, `Chipset`, `Ethernet`, `Storage`) + structured `drivers` and `pnp_errors` snapshot fields, vendor guidance (e.g., NVIDIA Pascal GTX 10-series R580 & Intel AX200 Wi-Fi/BT), and non-`OK` PnP yellow-bang detection.
+  - Added read-only traps for **orphaned OEM NDIS packet filters** (`nt_rtf64`, Killer/cFos/SmartByte), **USB power-dropout risks** (`AC USB Selective Suspend`, `MSPower_DeviceEnable` on USB hubs/controllers, `VID_0000`/`Code 43`), **Wi-Fi power-saving & crash/recovery logs** (`5002`/`5005`, `4003`/`10002`), and **low `C:` free space (`< 15%` or `< 20 GB`)**.
+  - `StartupApproved\Run`-aware startup counting so Task Manager-disabled entries are excluded from active startup counts and matching.
+- **Reliable Restore Points, SID Scrubbing & Offline Driver Backup (`#2`):**
+  - Bypassed Windows' silent 24-hour `Checkpoint-Computer` throttle by temporarily setting `SystemRestorePointCreationFrequency = 0` and restoring the original value in a `finally` block, with explicit `[RESTORE-POINT]` status entries in `logs/cleanyourpc-*.log`.
+  - Scrubbed Windows User SIDs (`S-1-5-21-...` → `<USER-SID>`) across all logs and JSON snapshots.
+  - Added 100% offline pre-update driver backup & rollback utility (`tools/driver-backup.ps1` using `pnputil /export-driver` & `/add-driver` + `drivers-manifest.json`, menu **`[9]`** in `CleanYourPC.bat`).
+- **USB & Wi-Fi Low-Jitter Tweaks & Reversible Tuner (`#6`):**
+  - Added `tweak:disable-ac-usb-selective-suspend` (`catalog/tweaks.json`, now `19` tweaks; AC-only, leaves DC/battery untouched) and updated `tweak:enable-hags` `learn_more` guidance for NVIDIA GTX 10-series (Pascal).
+  - Added opt-in, fully backed-up `tools/usb-wifi-tune.ps1` (menu **`[8]`** in `CleanYourPC.bat`, 1-click rollback via `tools/restore.ps1` `usb-wifi.json` support) covering `MSPower_DeviceEnable`, orphaned OEM NDIS filter unbinding, dynamic `ValidRegistryValues`-checked Wi-Fi properties, and optional DNS switching with DHCP reset.
+- **Offline Troubleshooting Guide (`#3`):**
+  - Added `docs/USB-AND-WIFI-HEALTH.md` covering USB controller splitting, Wi-Fi 7 (`802.11be`) / Wi-Fi 6 (`802.11ax`) interop, mesh backhaul ping-pong diagnosis, duplicate browser ad-blocker stalls, and offline driver rollback.
+- **Win10 Dogfooding Profile, Expanded Catalog & UX Polish (`#5`):**
+  - Added verified Windows 10 Enterprise desktop profile `examples/msi-aegis-x3-win10/` (`+2.37 GB` free RAM, `+9.16 GB` `C:` free, `-16` Appx, `-4` services, `35/35` applied, `0` failed).
+  - Expanded `catalog/protected.json` (`95` rules: `QcomWlanSrv`, `AtherosSvc`, `AdskLicensingService`, `FlexNet Licensing Service*`, `RTHDVCPL*`) and `catalog/oems/{msi,thirdparty}.json` (`124` catalog items: MSI Help Desk/SCM, Killer/xTend, Intel Telemetry, Razer Chroma/Game Manager/RGS, Edge Auto-Launch, Opera Auto-Update).
+  - Interactive review prompts in PowerShell & Python now accept **`Y` / `Yes`** as an intuitive alias for **`[D]o/Apply`**.
+- **Expanded Regression Suite:** `36` automated cross-platform Python & Windows PowerShell tests covering modular libraries, SID scrubbing, schema v3 audit snapshots, `driver-backup.ps1`, `usb-wifi-tune.ps1`, and `Y` alias handling.
+
 ## [0.5.1] — 2026-11-29
 
 ### Fixed
