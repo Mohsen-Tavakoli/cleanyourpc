@@ -47,6 +47,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/restore.ps1",
             "tools/cpu-boost.ps1",
             "tools/cleanup-storage.ps1",
+            "tools/driver-backup.ps1",
             "tools/lib/common.ps1",
             "tools/lib/ui.ps1",
             "tools/cleanyourpc.py",

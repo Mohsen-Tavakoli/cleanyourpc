@@ -70,7 +70,52 @@ function Protect-SanitizedText {
     if ($env:USERPROFILE)  { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
     if ($env:USERNAME)     { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
     if ($env:COMPUTERNAME) { $safe = $safe -ireplace [regex]::Escape($env:COMPUTERNAME), '<PC>' }
+    # Scrub Windows User SIDs (e.g., OneDrive Reporting Task-S-1-5-21-...)
+    $safe = $safe -replace 'S-1-5-21-\d+-\d+-\d+-\d+', '<USER-SID>'
     return $safe
+}
+
+function New-CleanYourPCRestorePoint {
+    param(
+        [Parameter(Mandatory = $true)][string]$Description,
+        [string]$LogPath
+    )
+    if (-not (Test-IsAdministrator)) {
+        $msg = 'Administrator privileges required to create a Windows System Restore Point.'
+        if ($LogPath) { Write-CleanYourPCLog -Path $LogPath -Message "[RESTORE-POINT] Skipped ($msg)" }
+        return [PSCustomObject]@{ Status = 'Skipped'; Message = $msg }
+    }
+
+    $srKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+    $hadFreq = $false
+    $origFreq = $null
+    try {
+        if (Test-Path $srKey) {
+            $item = Get-Item -Path $srKey -ErrorAction SilentlyContinue
+            if ($item -and ($item.GetValueNames() -contains 'SystemRestorePointCreationFrequency')) {
+                $hadFreq = $true
+                $origFreq = $item.GetValue('SystemRestorePointCreationFrequency')
+            }
+        } else {
+            New-Item -Path $srKey -Force -ErrorAction SilentlyContinue | Out-Null
+        }
+        # Bypass Windows' silent 24-hour restore-point creation throttle
+        New-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+        Enable-ComputerRestore -Drive 'C:\' -ErrorAction SilentlyContinue
+        Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+        if ($LogPath) { Write-CleanYourPCLog -Path $LogPath -Message "[RESTORE-POINT] Created: $Description" }
+        return [PSCustomObject]@{ Status = 'Created'; Message = $Description }
+    } catch {
+        $errMsg = $_.Exception.Message
+        if ($LogPath) { Write-CleanYourPCLog -Path $LogPath -Message "[RESTORE-POINT] Failed: $errMsg" }
+        return [PSCustomObject]@{ Status = 'Failed'; Message = $errMsg }
+    } finally {
+        if ($hadFreq) {
+            Set-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -Value $origFreq -Force -ErrorAction SilentlyContinue
+        } else {
+            Remove-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 function Write-CleanYourPCLog {

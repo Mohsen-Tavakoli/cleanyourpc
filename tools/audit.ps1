@@ -285,8 +285,8 @@ if ($SaveSnapshot -or $OutFile) {
         } | Sort-Object { $_.name })
         tasks           = @($tasksAll | ForEach-Object {
             [ordered]@{
-                name  = $_.TaskName
-                path  = $_.TaskPath
+                name  = (Protect-SanitizedText -Text $_.TaskName)
+                path  = (Protect-SanitizedText -Text $_.TaskPath)
                 state = $_.State.ToString()
             }
         } | Sort-Object { $_.name })
@@ -300,9 +300,9 @@ if ($SaveSnapshot -or $OutFile) {
         traps           = @($traps)
     }
 
-    $json = $snapshot | ConvertTo-Json -Depth 6
-    [System.IO.File]::WriteAllText($OutFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    $json = Protect-SanitizedText -Text ($snapshot | ConvertTo-Json -Depth 6)
+    Write-Utf8NoBomFile -Path $OutFile -Content $json
     Write-Host ""
     Write-Host ("  [SAVED] Sanitized offline snapshot written to: {0}" -f $OutFile) -ForegroundColor Green
-    Write-Host "          (Contains no username, IP, MAC, or serial numbers.)" -ForegroundColor DarkGray
+    Write-Host "          (Contains no username, SID, IP, MAC, or serial numbers.)" -ForegroundColor DarkGray
 }

@@ -51,11 +51,27 @@ class TestPowerShellEngine(unittest.TestCase):
             f"$v = Get-CleanYourPCVersion; "
             f"$rules = Load-ProtectedRules; "
             f"$prot = Test-IsProtected -Type 'service' -TargetName 'WinDefend' -ProtectedRules $rules; "
-            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|RULES=$($rules.Count)\""
+            f"$san = Protect-SanitizedText -Text 'OneDrive Reporting Task-S-1-5-21-123456789-987654321-111222333-1001'; "
+            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|SAN=$san\""
         )
         res = run_ps(["-Command", cmd])
         self.assertEqual(res.returncode, 0, f"common.ps1 dot-source failed:\n{res.stderr}")
-        self.assertIn(f"VER={ver}|PROT=True|", res.stdout)
+        self.assertIn(f"VER={ver}|PROT=True|SAN=OneDrive Reporting Task-<USER-SID>", res.stdout)
+
+    def test_driver_backup_list_and_dry_run_make_zero_changes(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        list_res = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"])
+        self.assertEqual(list_res.returncode, 0, f"driver-backup List failed:\n{list_res.stderr}")
+        self.assertIn("Exportable OEM Driver Packages", list_res.stdout)
+
+        dry_res = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Backup", "-DryRun"])
+        self.assertEqual(dry_res.returncode, 0, f"driver-backup DryRun failed:\n{dry_res.stderr}")
+        self.assertIn("[DRY-RUN] Preview complete.", dry_res.stdout)
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "driver-backup -DryRun must not create backup folders")
 
     def test_apply_profile_without_profile_path_is_refused(self) -> None:
         res = run_ps(["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-ApplyProfile", "-DryRun"])
@@ -231,6 +247,7 @@ class TestPowerShellEngine(unittest.TestCase):
             ["-File", str(TOOLS_DIR / "restore.ps1"), "-ListBackups"],
             ["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "Status"],
             ["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"],
+            ["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"],
         ):
             res = run_ps(args)
             self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")

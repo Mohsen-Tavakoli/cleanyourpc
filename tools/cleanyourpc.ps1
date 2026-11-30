@@ -683,23 +683,25 @@ $manifest = [ordered]@{
 Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
 Write-SessionLog ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $selected.Count, $stamp)
 
-# Optional native Windows System Restore Point (when running as Admin)
+# Optional native Windows System Restore Point (when running as Admin, bypassing 24h throttle)
 if ($isAdmin) {
     $wantRp = $CreateRestorePoint
     if (-not $ApplyProfile -and -not $wantRp) {
         $rpAns = (Read-Host "Also create a native Windows System Restore Point before applying? [y/N]").Trim().ToLower()
-        if ($rpAns -eq 'y') { $wantRp = $true }
+        if ($rpAns -eq 'y' -or $rpAns -eq 'yes') { $wantRp = $true }
     }
     if ($wantRp) {
-        try {
-            Checkpoint-Computer -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+        $rpResult = New-CleanYourPCRestorePoint -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -LogPath $script:ActiveLogFile
+        if ($rpResult.Status -eq 'Created') {
             Write-Host "  [RESTORE-POINT] Windows System Restore Point created." -ForegroundColor Green
-            Write-SessionLog "[RESTORE-POINT] Created Windows System Restore Point."
-        } catch {
-            Write-Host ("  [INFO] System Restore Point skipped ({0}). JSON backup is still active." -f $_.Exception.Message) -ForegroundColor DarkGray
-            Write-SessionLog ("[INFO] System Restore Point skipped: {0}" -f $_.Exception.Message)
+        } else {
+            Write-Host ("  [RESTORE-POINT] Failed ({0}). JSON backup is still active." -f $rpResult.Message) -ForegroundColor Yellow
         }
+    } else {
+        Write-SessionLog "[RESTORE-POINT] Skipped (not requested by user)."
     }
+} else {
+    Write-SessionLog "[RESTORE-POINT] Skipped (not running as Administrator)."
 }
 
 # ------------------------------------------------------------------------------
