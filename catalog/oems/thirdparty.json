@@ -197,12 +197,12 @@
     {
       "id": "task:Opera scheduled Autoupdate",
       "type": "task",
-      "pattern": "Opera scheduled Autoupdate*",
-      "name": "Opera Browser Scheduled Auto-Update Task",
+      "pattern": "Opera scheduled*Autoupdate*",
+      "name": "Opera Browser Scheduled Auto-Update Tasks",
       "category": "Third-Party Updaters",
       "tier": "optional",
       "os": ["win10", "win11"],
-      "description": "Background timer task checking for Opera browser updates even when Opera is closed.",
+      "description": "Background timer tasks checking for Opera browser updates (including Opera Assistant) even when Opera is closed.",
       "impact": "Opera still checks for updates when you open the browser.",
       "needs_admin": false
     }

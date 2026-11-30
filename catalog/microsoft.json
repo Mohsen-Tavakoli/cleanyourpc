@@ -129,9 +129,45 @@
       "name": "Windows Dev Home",
       "category": "Unused Windows Features",
       "tier": "safe",
-      "os": ["win11"],
+      "os": ["win10", "win11"],
       "description": "Discontinued Windows developer dashboard widget app.",
       "impact": "None. Does not affect VS Code, Git, Python, or compilers.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:Microsoft.Microsoft3DViewer",
+      "type": "appx",
+      "pattern": "Microsoft.Microsoft3DViewer",
+      "name": "Microsoft 3D Viewer (Legacy)",
+      "category": "Unused Windows Features",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Legacy Windows 10 3D model viewer app.",
+      "impact": "None unless you open .3mf/.glb models specifically with Microsoft 3D Viewer.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:Microsoft.Wallet",
+      "type": "appx",
+      "pattern": "Microsoft.Wallet",
+      "name": "Microsoft Pay / Wallet (Retired)",
+      "category": "Unused Windows Features",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Retired legacy Windows 10 Microsoft Pay / Wallet Store app.",
+      "impact": "None — does not affect browser payment autofill or Microsoft Store purchases.",
+      "needs_admin": false
+    },
+    {
+      "id": "appx:Microsoft.WindowsMaps",
+      "type": "appx",
+      "pattern": "Microsoft.WindowsMaps",
+      "name": "Windows Maps App",
+      "category": "Optional Microsoft Apps",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Preinstalled Windows Maps Store app.",
+      "impact": "Keep if you use Windows Maps; does not affect Google Maps or browser maps.",
       "needs_admin": false
     },
     {
@@ -661,6 +697,19 @@
       "description": "Leftover startup entry from Microsoft's deprecated classic Teams.",
       "impact": "None. Does not affect the new Microsoft Teams app.",
       "needs_admin": true
+    },
+    {
+      "id": "startup:OneDrive",
+      "type": "startup",
+      "pattern": "OneDrive",
+      "name": "OneDrive Sign-In Auto-Launch",
+      "category": "Optional Microsoft Apps",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Auto-launches Microsoft OneDrive sync client at every Windows sign-in.",
+      "impact": "Keep if you actively sync folders with OneDrive. Removing only stops auto-launch and never deletes local OneDrive files.",
+      "learn_more": "Does NOT uninstall OneDrive or delete anything inside your local OneDrive folder. You can still launch OneDrive manually anytime.",
+      "needs_admin": false
     }
   ]
 }

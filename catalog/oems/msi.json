@@ -63,6 +63,18 @@
       "needs_admin": true
     },
     {
+      "id": "service:Micro Star SCM",
+      "type": "service",
+      "pattern": "Micro Star SCM",
+      "name": "MSI System Control Manager Service",
+      "category": "MSI OEM Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Legacy MSI System Control Manager background service for OSD/shortcut toggles.",
+      "impact": "Keep on older MSI laptops if you use MSI SCM Fn-key overlays; usually optional on MSI desktops.",
+      "needs_admin": true
+    },
+    {
       "id": "service:Killer Network Service",
       "type": "service",
       "pattern": "Killer Network Service",

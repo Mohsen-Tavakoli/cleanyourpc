@@ -23,7 +23,7 @@ All notable changes to **CleanYourPC** are documented in this file.
   - Added `docs/USB-AND-WIFI-HEALTH.md` covering USB controller splitting, Wi-Fi 7 (`802.11be`) / Wi-Fi 6 (`802.11ax`) interop, mesh backhaul ping-pong diagnosis, duplicate browser ad-blocker stalls, and offline driver rollback.
 - **Win10 Dogfooding Profile, Expanded Catalog & UX Polish (`#5`):**
   - Added verified Windows 10 Enterprise desktop profile `examples/msi-aegis-x3-win10/` (`+2.37 GB` free RAM, `+9.16 GB` `C:` free, `-16` Appx, `-4` services, `35/35` applied, `0` failed).
-  - Expanded `catalog/protected.json` (`95` rules: `QcomWlanSrv`, `AtherosSvc`, `AdskLicensingService`, `FlexNet Licensing Service*`, `RTHDVCPL*`) and `catalog/oems/{msi,thirdparty}.json` (`124` catalog items: MSI Help Desk/SCM, Killer/xTend, Intel Telemetry, Razer Chroma/Game Manager/RGS, Edge Auto-Launch, Opera Auto-Update).
+  - Expanded `catalog/protected.json` (`95` rules: `QcomWlanSrv`, `AtherosSvc`, `AdskLicensingService`, `FlexNet Licensing Service*`, `RTHDVCPL*`) and `catalog/{microsoft,oems/msi,oems/samsung,oems/thirdparty}.json` (`130` catalog items: Win10 DevHome/3DViewer/Wallet/Maps, OneDrive startup, MSI Help Desk/SCM, Killer/xTend, Samsung Mobile Connectivity `Manual`, Intel Telemetry, Razer Chroma/Game Manager/RGS, Edge Auto-Launch, Opera Auto-Update).
   - Interactive review prompts in PowerShell & Python now accept **`Y` / `Yes`** as an intuitive alias for **`[D]o/Apply`**.
 - **Expanded Regression Suite:** `36` automated cross-platform Python & Windows PowerShell tests covering modular libraries, SID scrubbing, schema v3 audit snapshots, `driver-backup.ps1`, `usb-wifi-tune.ps1`, and `Y` alias handling.
 
