@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_DIR = REPO_ROOT / "catalog"
 EXAMPLES_DIR = REPO_ROOT / "examples"
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 VALID_ITEM_TYPES = {"appx", "service", "task", "startup"}
 VALID_PROFILE_TYPES = VALID_ITEM_TYPES | {"tweak"}

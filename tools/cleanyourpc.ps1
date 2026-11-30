@@ -51,7 +51,7 @@ param(
     [string]$LogFile
 )
 
-$CleanYourPCVersion = '0.4.0'
+$CleanYourPCVersion = '0.5.0'
 
 function Resolve-WritableDir {
     param([string]$PreferredPath, [string]$FallbackLeaf)

@@ -193,6 +193,22 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("No CleanYourPC backups found", res.stdout)
 
+    def test_cpu_boost_status_and_dry_run(self) -> None:
+        status = run_ps(["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "Status"])
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("Active Plan", status.stdout)
+        self.assertIn("Current AC", status.stdout)
+
+        dry = run_ps(["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "EfficientAggressive", "-DryRun"])
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("[DRY-RUN] Preview complete.", dry.stdout)
+
+    def test_cleanup_storage_dry_run_makes_zero_changes(self) -> None:
+        res = run_ps(["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("User %TEMP%", res.stdout)
+        self.assertIn("[DRY-RUN] Scan complete. Zero files were deleted.", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

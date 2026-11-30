@@ -34,6 +34,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "GEMINI.md",
             "docs/DOS-AND-DONTS.md",
             "docs/RESTORE.md",
+            "docs/GPU-UNDERVOLT.md",
             "examples/README.md",
             "examples/_template/README.md",
             "examples/_template/debloat.txt",
@@ -43,6 +44,8 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/cleanyourpc.ps1",
             "tools/audit.ps1",
             "tools/restore.ps1",
+            "tools/cpu-boost.ps1",
+            "tools/cleanup-storage.ps1",
             "tools/cleanyourpc.py",
         ]
         for rel in required:
@@ -106,7 +109,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_tweaks_catalog_loads_and_covers_win10_and_win11(self) -> None:
         tweaks = cleanyourpc.load_tweaks_catalog()
-        self.assertGreaterEqual(len(tweaks), 14)
+        self.assertGreaterEqual(len(tweaks), 18)
         ids = {t["id"] for t in tweaks}
         self.assertIn("tweak:disable-bing-start-search", ids)
         self.assertIn("tweak:disable-gamedvr", ids)
@@ -114,6 +117,9 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
         self.assertIn("tweak:fix-ac-min-cpu", ids)
         self.assertIn("tweak:disable-advertising-id", ids)
         self.assertIn("tweak:show-file-extensions", ids)
+        self.assertIn("tweak:unhide-cpu-boost-mode", ids)
+        self.assertIn("tweak:enable-hags", ids)
+        self.assertIn("tweak:disable-onedrive-sync-policy", ids)
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()

@@ -37,8 +37,13 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   - Apply user-scope items (or all items if elevated): `.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile`
   - If Administrator privileges are needed for Windows Services, System Tasks, or HKLM/Power tweaks, give me that single copy-pasteable command to run in an Admin Terminal.
 
-### 4. Verify & Optional Community Profile
-- After rebooting, re-run `.\tools\audit.ps1` and summarize before/after idle free RAM, running services, Appx count, and disk space.
+### 4. Optional Power, Storage & Thermal Tuning (Ask First)
+- **CPU Boost Mode:** Check current state with `.\tools\cpu-boost.ps1 -Mode Status`. If the user wants cooler/quieter fans on a laptop, offer `EfficientAggressive` or `Disabled` (instant, zero third-party tools, reversible via `-Mode Aggressive`).
+- **Safe Storage Cleanup:** Preview recoverable space with `.\tools\cleanup-storage.ps1 -DryRun` before offering `%TEMP%` or Admin `DISM /StartComponentCleanup`.
+- **GPU Undervolting:** Never auto-edit MSI Afterburner configs. If the user asks about GPU heat/noise, follow `docs/GPU-UNDERVOLT.md` and run read-only `nvidia-smi` telemetry checks to distinguish power throttling from thermal throttling.
+
+### 5. Verify & Optional Community Profile
+- After rebooting, re-run `.\tools\audit.ps1 -SaveSnapshot` and run `python3 tools/cleanyourpc.py compare <before.json> <after.json> --markdown` to generate an exact Before vs. After summary.
 - If I want to contribute this tested PC to `examples/`, copy `examples/_template/` into `examples/<brand-model>/`, strip **all** personal data (usernames, SIDs, local paths, LAN IPs, MAC addresses, serial numbers), and verify everything passes:
   ```bash
   python3 tools/cleanyourpc.py validate

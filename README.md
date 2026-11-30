@@ -61,8 +61,10 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 - **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing**.
 - **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
 - **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `90` protected rules).
-- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot.
-- **`[5]` Restore From Backup** — 1-click full rollback.
+- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot (`BIOS`/driver age, Hz mismatch, NVIDIA telemetry, Win32 trialware).
+- **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0.
+- **`[6]` CPU Boost Mode Switcher** — switch AC CPU boost (`Efficient Aggressive` / `Disabled` / `Aggressive`) natively with zero third-party drivers.
+- **`[7]` Safe Storage Cleanup** — preview & clear `%TEMP%` + optional official `DISM` cache (never touches personal files).
 - **`[H]` Beginner's Guide & Plain-English Glossary** — 1-screen offline explainer before you start.
 
 ---
@@ -184,8 +186,12 @@ See **[docs/RESTORE.md](docs/RESTORE.md)** for full recovery details.
 .\tools\cleanyourpc.ps1 -IncludeUnknown -ExportProfile .\my-pc.plan.txt  # Deep Discovery + export
 .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile      # Non-interactive apply (with backup)
 .\tools\audit.ps1 -SaveSnapshot                                          # Read-only audit + sanitized snapshot
-.\tools\restore.ps1                                                      # 1-click full rollback
+.\tools\cpu-boost.ps1 -Mode Status                                       # Check/switch CPU boost mode (AMD & Intel)
+.\tools\cleanup-storage.ps1 -DryRun                                      # Preview safe %TEMP%/DISM storage cleanup
+.\tools\restore.ps1 -ListBackups                                         # Inspect backups (or -RestoreAll)
 ```
+
+Also see **[docs/GPU-UNDERVOLT.md](docs/GPU-UNDERVOLT.md)** for a safety-first, step-by-step MSI Afterburner undervolting guide.
 
 ```bash
 # Zero-dependency Python 3 parity (Windows / macOS / Linux)

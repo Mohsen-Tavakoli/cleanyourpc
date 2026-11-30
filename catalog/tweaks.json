@@ -232,6 +232,52 @@
       "actions": [
         { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings", "name": "TaskbarEndTask", "type": "DWord", "value": 1 }
       ]
+    },
+    {
+      "id": "tweak:unhide-cpu-boost-mode",
+      "name": "Unhide CPU Boost Mode in Windows Power Options",
+      "category": "Power & Hardware Traps",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Reveals Windows' built-in 'Processor performance boost mode' setting in Advanced Power Options (PERFBOOSTMODE).",
+      "impact": "Does not change your current boost behavior by itself; unlocks instant thermal/fan tuning via tools\\cpu-boost.ps1 or Control Panel.",
+      "learn_more": "Works on both AMD Ryzen and Intel CPUs with zero third-party drivers. Once unhidden, you can switch between Aggressive, Efficient Aggressive (cooler/quieter), or Disabled anytime.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\54533251-82be-4824-96c1-47b60b740d00\\be337238-0d82-4146-a960-4f3749d470c7", "name": "Attributes", "type": "DWord", "value": 2 }
+      ]
+    },
+    {
+      "id": "tweak:enable-hags",
+      "name": "Enable Hardware-Accelerated GPU Scheduling (HAGS)",
+      "category": "Gaming & Responsiveness",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Offloads GPU frame scheduling from the CPU to the GPU's own scheduler (HwSchMode = 2; requires reboot).",
+      "impact": "Often reduces CPU overhead and improves frame pacing on NVIDIA GTX 16-series+/RTX and AMD RX 5000+ GPUs.",
+      "learn_more": "Safe and fully reversible via Restore (or Settings -> System -> Display -> Graphics -> Default graphics settings). If you stream with OBS on an older GPU and notice capture stutter, turn it back off.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "name": "HwSchMode", "type": "DWord", "value": 2 }
+      ]
+    },
+    {
+      "id": "tweak:disable-onedrive-sync-policy",
+      "name": "Silence OneDrive Auto-Sync & Suggested Nags (Keeps Local Files)",
+      "category": "Optional Microsoft Apps",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Disables OneDrive file-sync background nags via official policy without touching any files on disk.",
+      "impact": "Keep OFF if you actively sync folders with OneDrive. Never deletes local C:\\Users\\<user>\\OneDrive files.",
+      "learn_more": "Only disables OneDrive's background sync client & Windows nag toasts. Every document saved in your local OneDrive folder stays completely untouched on your drive.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\OneDrive", "name": "DisableFileSyncNGSC", "type": "DWord", "value": 1 },
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.Suggested", "name": "Enabled", "type": "DWord", "value": 0 }
+      ]
     }
   ]
 }

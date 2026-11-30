@@ -2,6 +2,22 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.5.0] — 2026-11-29
+
+### Added
+- **Universal CPU Boost Mode Switcher (`tools/cpu-boost.ps1`):**
+  - Works on any Windows 10/11 active power plan (AMD Ryzen & Intel) with zero third-party drivers — check current status (`-Mode Status`) or switch AC/DC boost (`EfficientAggressive`, `Disabled`, `Aggressive`, `Enabled`) with `-DryRun` preview and instant rollback.
+- **Safe Opt-In Storage Cleanup (`tools/cleanup-storage.ps1`):**
+  - Scans and reports recoverable MB in `%TEMP%` (and `Windows\Temp` when Admin) plus optional official `DISM /StartComponentCleanup` (`-IncludeDism`), with `-DryRun` preview and strict guardrails that never touch Documents, Desktop, Downloads, Pictures, or OneDrive.
+- **3 New Reversible Universal Tweaks (`catalog/tweaks.json` — now `18` total):**
+  - `tweak:unhide-cpu-boost-mode` (Safe — reveals Windows' native `PERFBOOSTMODE` setting in Power Options)
+  - `tweak:enable-hags` (Optional — enables Hardware-Accelerated GPU Scheduling `HwSchMode = 2`)
+  - `tweak:disable-onedrive-sync-policy` (Optional — silences OneDrive auto-sync & Windows nag toasts without touching local files)
+- **Safety-First GPU Undervolting Guide (`docs/GPU-UNDERVOLT.md`):**
+  - Explains why CleanYourPC never auto-applies silicon-dependent voltage curves, how to distinguish power vs. thermal throttling via read-only `nvidia-smi`, conservative MSI Afterburner starting ranges, and safe stability testing rules.
+- **Launcher & Agent Integration:** Added `[6] CPU Boost Mode Switcher` and `[7] Safe Storage Cleanup` to `CleanYourPC.bat` and updated `PROMPT.md` + `README.md`.
+- **Expanded Regression Suite:** `27` automated cross-platform Python & Windows PowerShell tests.
+
 ## [0.4.0] — 2026-11-29
 
 ### Added
