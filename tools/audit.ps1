@@ -122,22 +122,6 @@ $tasksAll = @(Get-ScheduledTask | Where-Object {
     ($telemetryTaskNames -contains $_.TaskName)
 })
 
-function Test-StartupEntryEnabled {
-    param([string]$ApprovedPath, [string]$EntryName)
-    if (-not $ApprovedPath -or -not (Test-Path $ApprovedPath)) { return $true }
-    try {
-        $item = Get-Item -Path $ApprovedPath -ErrorAction Stop
-        if ($item.GetValueNames() -contains $EntryName) {
-            $bytes = $item.GetValue($EntryName)
-            if ($bytes -is [byte[]] -and $bytes.Length -ge 1) {
-                # Odd first byte (0x03, 0x05, 0x07...) means disabled in Task Manager; even (0x02/0x06) means enabled.
-                return (($bytes[0] % 2) -eq 0)
-            }
-        }
-    } catch {}
-    return $true
-}
-
 $startupEntries = @()
 $runPaths = @(
     @{
@@ -187,6 +171,7 @@ Write-Host "--- Offline Driver Health (GPU / Wi-Fi / BT / Chipset / LAN / Storag
 $driverRecords = @()
 $seenDriverKeys = @{}
 $pnpDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)
+$hasAx200 = @($pnpDrivers | Where-Object { $_.DeviceName -match 'AX200' }).Count -gt 0
 
 foreach ($d in $pnpDrivers) {
     $dName = if ($d.DeviceName) { $d.DeviceName.Trim() } else { '' }
@@ -197,14 +182,14 @@ foreach ($d in $pnpDrivers) {
     if ($dClass -eq 'Display') {
         $role = 'GPU'
     } elseif ($dClass -eq 'Net') {
-        if ($dName -match 'WAN Miniport|Kernel Debug|Hyper-V|TAP-|VPN|Virtual|Bluetooth Device|Wi-Fi Direct|Loopback|Teredeo|6to4|ISATAP|QoS') { continue }
-        if ($dName -match 'Wi-Fi|Wireless|802\.11|AX\d{3}|AC-\d+|Killer.*Wireless|Qualcomm.*Wireless|Atheros.*Wireless|Realtek.*88|MediaTek.*Wi-Fi') {
+        if ($dName -match 'WAN Miniport|Kernel Debug|Hyper-V|TAP-|VPN|Virtual|Bluetooth Device|Wi-Fi Direct|Loopback|Teredo|6to4|ISATAP|QoS') { continue }
+        if ($dName -match 'Wi-Fi|Wireless|802\.11|AX\d{3}|BE\d{3}|AC-\d+|Killer.*Wireless|Qualcomm.*Wireless|Atheros.*Wireless|Realtek.*88|MediaTek.*Wi-Fi') {
             $role = 'Wi-Fi'
         } else {
             $role = 'Ethernet'
         }
     } elseif ($dClass -eq 'Bluetooth') {
-        if ($dName -notmatch 'Intel|Realtek|Qualcomm|MediaTek|Broadcom|Bluetooth Radio|Wireless Bluetooth|Adapter|Enumerator') { continue }
+        if ($dName -notmatch 'Intel|Realtek|Qualcomm|MediaTek|Broadcom|Bluetooth Radio|Wireless Bluetooth|Adapter') { continue }
         if ($dName -match 'Enumerator|Avrcp|RFCOMM|Protocol') { continue }
         $role = 'Bluetooth'
     } elseif ($dClass -eq 'System') {
@@ -248,8 +233,8 @@ foreach ($d in $pnpDrivers) {
         $guidance = 'NVIDIA Pascal (GTX 10-series): R580 branch is the final Game Ready series; leave HAGS Off.'
     } elseif ($role -eq 'Wi-Fi' -and $dName -match 'AX200') {
         $guidance = 'Intel AX200 Wi-Fi: recommended final Wi-Fi branch is 24.20.2.1.'
-    } elseif ($role -eq 'Bluetooth' -and $dName -match 'Intel.*Wireless Bluetooth') {
-        $guidance = 'Intel AX200/Wireless Bluetooth: 24.10.0.4 is the final EOL Bluetooth branch for AX200.'
+    } elseif ($role -eq 'Bluetooth' -and $hasAx200 -and $dName -match 'Intel.*Wireless Bluetooth') {
+        $guidance = 'Intel AX200 Bluetooth: 24.10.0.4 is the final EOL Bluetooth branch for AX200.'
     }
 
     $driverRecords += [ordered]@{
@@ -334,12 +319,14 @@ if ($bios -and $bios.ReleaseDate -and ($bios.ReleaseDate -lt $now.AddYears(-2)))
     $traps += ("BIOS version {0} is from {1} (>2 years old). Check your PC/motherboard vendor's official support page for newer firmware stability and security updates." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
 }
 
-# 4d. GPU Driver Age (> 18 months) & Refresh Rate Mismatch Check
+# 4d. GPU Driver Age (> 18 months, skipping Windows Inbox 2006-06-20/21 drivers) & Refresh Rate Mismatch Check
 $isHybridGpu = ($gpus.Count -ge 2)
 foreach ($g in $gpus) {
-    if ($g.DriverDate -and ($g.DriverDate -lt $now.AddMonths(-18))) {
+    $gDateStr = if ($g.DriverDate) { $g.DriverDate.ToString('yyyy-MM-dd') } else { '' }
+    $isInboxDisplay = ($gDateStr -in @('2006-06-20', '2006-06-21') -and $g.DriverVersion -like '10.0.*')
+    if (-not $isInboxDisplay -and $g.DriverDate -and ($g.DriverDate -lt $now.AddMonths(-18))) {
         $extraTip = if ($isHybridGpu -and ($g.Name -match 'Radeon|Intel')) { " (Tip: select 'Driver Only' for a secondary iGPU to avoid extra overlay bloat.)" } else { "" }
-        $traps += ("GPU driver for '{0}' is from {1} (>18 months old).{2}" -f $g.Name, $g.DriverDate.ToString('yyyy-MM-dd'), $extraTip)
+        $traps += ("GPU driver for '{0}' is from {1} (>18 months old).{2}" -f $g.Name, $gDateStr, $extraTip)
     }
     if ($g.CurrentRefreshRate -and $g.MaxRefreshRate -and ([int]$g.MaxRefreshRate -gt [int]$g.CurrentRefreshRate) -and ([int]$g.CurrentRefreshRate -le 60)) {
         $traps += ("Display on '{0}' is running at {1}Hz, below its reported {2}Hz max. Check Settings -> System -> Display -> Advanced display." -f $g.Name, $g.CurrentRefreshRate, $g.MaxRefreshRate)
@@ -375,7 +362,8 @@ try {
     if ($usbHubIds.Count -gt 0) {
         $pwrItems = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue)
         foreach ($pi in $pwrItems) {
-            $cleanId = ($pi.InstanceName -replace '_0$', '').ToUpperInvariant()
+            if (-not $pi.InstanceName) { continue }
+            $cleanId = ($pi.InstanceName -replace '_\d+$', '').ToUpperInvariant()
             if ($usbHubIds.ContainsKey($cleanId) -and $pi.Enable -eq $true) {
                 $usbPowerOffCount++
             }
@@ -390,21 +378,16 @@ if ($usbErrorDevices.Count -gt 0) {
 }
 
 # 4g. Orphaned OEM NDIS Packet Filters & Wi-Fi Power-Saving / Crash Checks
+$oemNdisRegex = '^(nt_rtf64|cfos.*|bwcw.*|bwcfilter.*|killer.*filter.*|smartbyte.*)$'
 $oemFilterHits = @()
 $wifiPowerWarnings = @()
 $wifiCrashCount = 0
 $wifiRecoveryCount = 0
 try {
     $adapters = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -in @('Up', 'Disconnected') })
-    $disabledSvcNames = @{}
-    foreach ($sv in $servicesAll) {
-        if ($sv.StartMode -eq 'Disabled' -or $sv.State -eq 'Stopped') {
-            $disabledSvcNames[$sv.Name.ToLowerInvariant()] = $true
-        }
-    }
     foreach ($ad in $adapters) {
         $bindings = @(Get-NetAdapterBinding -Name $ad.Name -ErrorAction SilentlyContinue | Where-Object {
-            $_.Enabled -and $_.ComponentID -match 'nt_rtf64|cfos|killer|bwc|smartbyte'
+            $_.Enabled -and $_.ComponentID -notmatch '^ms_' -and $_.ComponentID -match $oemNdisRegex
         })
         foreach ($b in $bindings) {
             $mismatchNote = ''
@@ -420,7 +403,7 @@ try {
             $traps += ("OEM NDIS packet filter '{0}' ({1}) is bound to '{2}'{3}. Orphaned or aggressive packet-shaping filters can cause Wi-Fi/LAN ping spikes — review or unbind via tools\usb-wifi-tune.ps1." -f $b.ComponentID, $b.DisplayName, $ad.Name, $mismatchNote)
         }
 
-        if ($ad.PhysicalMediaType -match '802\.11|Wireless' -or $ad.Name -like '*Wi-Fi*') {
+        if ($ad.PhysicalMediaType -match '802\.11|Wireless' -or $ad.Name -like '*Wi-Fi*' -or $ad.InterfaceDescription -match 'Wi-Fi|Wireless|AX\d{3}|BE\d{3}|802\.11') {
             $advProps = @(Get-NetAdapterAdvancedProperty -Name $ad.Name -ErrorAction SilentlyContinue)
             foreach ($ap in $advProps) {
                 if ($ap.RegistryKeyword -eq 'MIMOPowerSaveMode' -and "$($ap.RegistryValue)" -eq '0') {
@@ -436,8 +419,8 @@ try {
     }
 
     $since = $now.AddDays(-7)
-    $sysEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(5002, 5005); StartTime = $since } -MaxEvents 15 -ErrorAction SilentlyContinue | Where-Object {
-        $_.ProviderName -match 'Netwtw|rtwlane|mtkwl|Qcamain'
+    $sysEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(5002, 5005); StartTime = $since } -MaxEvents 100 -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProviderName -match 'Netwtw|rtwlane|mtkwl|Qcamain|QcaWlan|athr|Killer'
     })
     $wifiCrashCount = $sysEvents.Count
     if ($wifiCrashCount -gt 0) {
@@ -578,7 +561,8 @@ if ($SaveSnapshot -or $OutFile) {
         traps           = @($traps)
     }
 
-    $json = Protect-SanitizedText -Text ($snapshot | ConvertTo-Json -Depth 6)
+    $sanitizedSnapshot = Protect-SanitizedObject -InputObject $snapshot
+    $json = $sanitizedSnapshot | ConvertTo-Json -Depth 6
     Write-Utf8NoBomFile -Path $OutFile -Content $json
     Write-Host ""
     Write-Host ("  [SAVED] Sanitized offline snapshot written to: {0}" -f $OutFile) -ForegroundColor Green

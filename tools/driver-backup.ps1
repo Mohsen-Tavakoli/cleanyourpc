@@ -26,6 +26,7 @@ param(
     [string]$BackupDir,
     [switch]$CreateRestorePoint,
     [switch]$OpenSystemRestore,
+    [switch]$Apply,
     [switch]$DryRun
 )
 
@@ -135,6 +136,11 @@ if ($Action -eq 'Backup') {
         exit 0
     }
 
+    if ($uniqueInfs.Count -eq 0) {
+        Write-Host "No third-party OEM (.inf) driver packages matched scope '$Scope'. Nothing to export." -ForegroundColor Yellow
+        exit 0
+    }
+
     if (-not $isAdmin) {
         Write-Error "Exporting driver packages via pnputil requires Administrator privileges. Re-run as Administrator."
         exit 1
@@ -176,6 +182,7 @@ if ($Action -eq 'Backup') {
             Write-CleanYourPCLog -Path $logFile -Message ("[OK] Exported {0}" -f $inf)
         } else {
             $failed++
+            Remove-Item -LiteralPath $sub -Recurse -Force -ErrorAction SilentlyContinue
             Write-Host ("  [WARN] Could not export {0}: {1}" -f $inf, (($out | Out-String).Trim())) -ForegroundColor Yellow
             Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed to export {0}" -f $inf)
         }
@@ -207,7 +214,7 @@ if ($Action -eq 'Restore') {
         }
         $targetDir = $allBackups[0].FullName
     }
-    if (-not (Test-Path $targetDir)) {
+    if (-not (Test-Path -Path $targetDir -PathType Container)) {
         Write-Error "Driver backup directory not found: $targetDir"
         exit 1
     }
@@ -233,19 +240,33 @@ if ($Action -eq 'Restore') {
         exit 1
     }
 
+    if (-not $Apply) {
+        Write-Host ""
+        $confirm = (Read-Host ("Type YES to stage/install {0} backed-up driver .inf package(s) from '{1}' (anything else cancels)" -f $infFiles.Count, (Split-Path -Leaf $targetDir))).Trim()
+        if ($confirm -ne 'YES') {
+            Write-Host "Cancelled. No drivers were modified." -ForegroundColor Yellow
+            exit 0
+        }
+    }
+
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -FallbackLeaf 'logs' -Quiet
     $logFile = Get-UniquePath -BasePath (Join-Path $logsDir "driver-restore-$stamp") -Extension '.log'
     Write-CleanYourPCLog -Path $logFile -Message ("=== CleanYourPC Driver Restore v{0} | Count={1} ===" -f $CleanYourPCVersion, $infFiles.Count)
 
     $restored = 0
+    $stagedOnly = 0
     $failed = 0
     foreach ($inf in $infFiles) {
         $out = & pnputil.exe /add-driver $inf.FullName /install 2>&1
         if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) {
             $restored++
-            Write-Host ("  [OK] Restored {0}" -f $inf.Name) -ForegroundColor Green
-            Write-CleanYourPCLog -Path $logFile -Message ("[OK] Restored {0}" -f $inf.Name)
+            Write-Host ("  [OK] Installed {0}" -f $inf.Name) -ForegroundColor Green
+            Write-CleanYourPCLog -Path $logFile -Message ("[OK] Installed {0}" -f $inf.Name)
+        } elseif ($LASTEXITCODE -eq 259) {
+            $stagedOnly++
+            Write-Host ("  [STAGED] Added {0} to driver store (a newer version is currently active; pick the older version in Device Manager or use System Restore to downgrade)." -f $inf.Name) -ForegroundColor Cyan
+            Write-CleanYourPCLog -Path $logFile -Message ("[STAGED] {0} (ExitCode=259: newer driver active)" -f $inf.Name)
         } else {
             $failed++
             Write-Host ("  [WARN] pnputil returned {0} for {1}" -f $LASTEXITCODE, $inf.Name) -ForegroundColor Yellow
@@ -254,7 +275,10 @@ if ($Action -eq 'Restore') {
     }
 
     Write-Host ""
-    Write-Host ("Driver restore finished! Restored: {0} | Failed: {1}. Reboot Windows to complete rollback." -f $restored, $failed) -ForegroundColor Green
+    Write-Host ("Driver restore finished! Installed: {0} | Staged in store: {1} | Failed: {2}." -f $restored, $stagedOnly, $failed) -ForegroundColor Green
+    if ($stagedOnly -gt 0) {
+        Write-Host "Tip: To force-downgrade an active newer driver, open Device Manager -> Device -> Properties -> Driver -> Roll Back Driver (or run System Restore via rstrui.exe)." -ForegroundColor Yellow
+    }
     if ($OpenSystemRestore) {
         Start-Process 'rstrui.exe'
     }

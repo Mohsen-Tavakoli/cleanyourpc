@@ -101,7 +101,7 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 ```text
 ========================================================================
-  CleanYourPC v0.3.0 — Offline Beginner's Guide & Plain-English Glossary
+  CleanYourPC v0.6.0 — Offline Beginner's Guide & Plain-English Glossary
 ========================================================================
 
 WHAT ARE THESE ITEM TYPES?

@@ -25,7 +25,7 @@ All notable changes to **CleanYourPC** are documented in this file.
   - Added verified Windows 10 Enterprise desktop profile `examples/msi-aegis-x3-win10/` (`+2.37 GB` free RAM, `+9.16 GB` `C:` free, `-16` Appx, `-4` services, `35/35` applied, `0` failed).
   - Expanded `catalog/protected.json` (`95` rules: `QcomWlanSrv`, `AtherosSvc`, `AdskLicensingService`, `FlexNet Licensing Service*`, `RTHDVCPL*`) and `catalog/{microsoft,oems/msi,oems/samsung,oems/thirdparty}.json` (`130` catalog items: Win10 DevHome/3DViewer/Wallet/Maps, OneDrive startup, MSI Help Desk/SCM, Killer/xTend, Samsung Mobile Connectivity `Manual`, Intel Telemetry, Razer Chroma/Game Manager/RGS, Edge Auto-Launch, Opera Auto-Update).
   - Interactive review prompts in PowerShell & Python now accept **`Y` / `Yes`** as an intuitive alias for **`[D]o/Apply`**.
-- **Expanded Regression Suite:** `36` automated cross-platform Python & Windows PowerShell tests covering modular libraries, SID scrubbing, schema v3 audit snapshots, `driver-backup.ps1`, `usb-wifi-tune.ps1`, and `Y` alias handling.
+- **Expanded Regression Suite:** `39` automated cross-platform Python & Windows PowerShell tests covering modular libraries, space-named service/task guardrails, JSON-safe SID scrubbing, schema v3 audit snapshots, `driver-backup.ps1`, `usb-wifi-tune.ps1`, and `Y` alias handling.
 
 ## [0.5.1] — 2026-11-29
 

@@ -4,15 +4,16 @@
 .DESCRIPTION
     100% offline, brand-agnostic, and 1-click reversible via `tools\restore.ps1`.
     Inspects the local PC before touching anything and dynamically validates every Wi-Fi
-    driver property against the adapter's `ValidRegistryValues`:
+    driver property against the adapter's `ValidRegistryValues` and `ValidDisplayValues`:
       1. Disables "Allow the computer to turn off this device to save power" (MSPower_DeviceEnable)
          on USB Root Hubs, USB Host Controllers, USB HID peripherals, and the active Wi-Fi adapter.
       2. Unbinds orphaned OEM NDIS packet-shaping filters (e.g., nt_rtf64, Killer/cFos/SmartByte)
          from the active Wi-Fi adapter (or mismatched non-Realtek adapters).
       3. Applies low-jitter Wi-Fi advanced properties when supported by the adapter driver:
-         MIMO Power Save Mode -> No SMPS, Packet Coalescing -> Disabled, Prefer 5GHz, Lowest Roaming.
+         MIMO Power Save Mode -> No SMPS, Packet Coalescing -> Disabled, Prefer 5GHz (preserving 6GHz), Lowest Roaming.
       4. Optional DNS switcher (-DnsMode CloudflareGoogle | GoogleCloudflare | Quad9 | DHCP),
          off by default (-DnsMode Keep) so your current DNS is untouched unless explicitly requested.
+         Records exact DHCP vs. Static mode separately for IPv4 and IPv6 so restore never hardcodes DHCP IPs.
 .PARAMETER DryRun
     Preview every detected USB/Wi-Fi change without writing backups or modifying the system.
 .PARAMETER Apply
@@ -46,6 +47,35 @@ $RepoRoot           = Get-CleanYourPCRepoRoot
 $CleanYourPCVersion = Get-CleanYourPCVersion
 $isAdmin            = Test-IsAdministrator
 
+function Get-AdapterDnsState {
+    param($Adapter)
+    $guid = if ($Adapter.InterfaceGuid) { $Adapter.InterfaceGuid } else { '' }
+    $v4Mode = 'DHCP'; $v4Servers = @()
+    $v6Mode = 'DHCP'; $v6Servers = @()
+    if ($guid) {
+        $v4Key = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$guid"
+        $v4State = Get-RegValueState -Path $v4Key -Name 'NameServer'
+        if ($v4State.HasValue -and -not [string]::IsNullOrWhiteSpace("$($v4State.Value)")) {
+            $v4Mode = 'Static'
+            $v4Servers = @("$($v4State.Value)" -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+        $v6Key = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$guid"
+        $v6State = Get-RegValueState -Path $v6Key -Name 'NameServer'
+        if ($v6State.HasValue -and -not [string]::IsNullOrWhiteSpace("$($v6State.Value)")) {
+            $v6Mode = 'Static'
+            $v6Servers = @("$($v6State.Value)" -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        }
+    }
+    return [ordered]@{
+        AdapterName   = $Adapter.Name
+        InterfaceGuid = $guid
+        IPv4Mode      = $v4Mode
+        IPv4Servers   = @($v4Servers)
+        IPv6Mode      = $v6Mode
+        IPv6Servers   = @($v6Servers)
+    }
+}
+
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  CleanYourPC v{0} — USB Dropout & Wi-Fi Low-Jitter Tuner (Reversible)" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
@@ -59,7 +89,7 @@ try {
         $wifi = Get-NetAdapter -Name $AdapterName -ErrorAction SilentlyContinue | Select-Object -First 1
     } else {
         $wifi = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
-            $_.PhysicalMediaType -match '802\.11|Wireless' -or $_.Name -like '*Wi-Fi*' -or $_.InterfaceDescription -match 'Wi-Fi|Wireless|AX\d{3}|802\.11'
+            $_.PhysicalMediaType -match '802\.11|Wireless' -or $_.Name -like '*Wi-Fi*' -or $_.InterfaceDescription -match 'Wi-Fi|Wireless|AX\d{3}|BE\d{3}|802\.11'
         } | Sort-Object @{ Expression = { if ($_.Status -eq 'Up') { 0 } else { 1 } } } | Select-Object -First 1
     }
 } catch {}
@@ -91,7 +121,8 @@ if (-not $SkipUsbPower) {
 
         $allPwr = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue)
         foreach ($pi in $allPwr) {
-            $cleanId = ($pi.InstanceName -replace '_0$', '').ToUpperInvariant()
+            if (-not $pi.InstanceName) { continue }
+            $cleanId = ($pi.InstanceName -replace '_\d+$', '').ToUpperInvariant()
             if ($targetSet.ContainsKey($cleanId) -and $pi.Enable -eq $true) {
                 $plannedPowerDevs += [PSCustomObject]@{
                     InstanceName  = $pi.InstanceName
@@ -104,7 +135,8 @@ if (-not $SkipUsbPower) {
     } catch {}
 }
 
-# --- 3. Plan Orphaned OEM NDIS Filter unbindings ---
+# --- 3. Plan Orphaned OEM NDIS Filter unbindings (tightened regex, always excludes ms_*) ---
+$oemNdisRegex = '^(nt_rtf64|cfos.*|bwcw.*|bwcfilter.*|killer.*filter.*|smartbyte.*)$'
 $plannedNdis = @()
 if (-not $SkipNdisFilters) {
     try {
@@ -112,15 +144,15 @@ if (-not $SkipNdisFilters) {
         foreach ($ad in $adaptersToCheck) {
             $isWifiAdapter = ($wifi -and $ad.Name -eq $wifi.Name)
             $bindings = @(Get-NetAdapterBinding -Name $ad.Name -ErrorAction SilentlyContinue | Where-Object {
-                $_.Enabled -and $_.ComponentID -match 'nt_rtf64|cfos|killer|bwc|smartbyte'
+                $_.Enabled -and $_.ComponentID -notmatch '^ms_' -and $_.ComponentID -match $oemNdisRegex
             })
             foreach ($b in $bindings) {
                 $isMismatchedRealtek = ($b.ComponentID -eq 'nt_rtf64' -and $ad.InterfaceDescription -notmatch 'Realtek')
                 if ($isWifiAdapter -or $isMismatchedRealtek) {
                     $plannedNdis += [PSCustomObject]@{
-                        AdapterName  = $ad.Name
-                        ComponentID  = $b.ComponentID
-                        DisplayName  = $b.DisplayName
+                        AdapterName     = $ad.Name
+                        ComponentID     = $b.ComponentID
+                        DisplayName     = $b.DisplayName
                         PreviousEnabled = $true
                     }
                 }
@@ -129,14 +161,14 @@ if (-not $SkipNdisFilters) {
     } catch {}
 }
 
-# --- 4. Plan Dynamic Wi-Fi Advanced Properties (validating ValidRegistryValues first) ---
+# --- 4. Plan Dynamic Wi-Fi Advanced Properties (validating ValidRegistryValues & ValidDisplayValues) ---
 $plannedWifiProps = @()
 if (-not $SkipWifiProps -and $wifi) {
     $desiredMap = @(
-        @{ Keyword = 'MIMOPowerSaveMode';        Target = '3'; Label = 'MIMO Power Save Mode -> No SMPS' },
-        @{ Keyword = '*PacketCoalescing';        Target = '0'; Label = 'Packet Coalescing -> Disabled' },
-        @{ Keyword = 'RoamingPreferredBandType'; Target = '2'; Label = 'Preferred Band -> Prefer 5GHz' },
-        @{ Keyword = 'RoamAggressiveness';       Target = '0'; Label = 'Roaming Aggressiveness -> Lowest' }
+        @{ Keyword = 'MIMOPowerSaveMode';        Target = '3'; DisplayLike = '*No SMPS*'; Label = 'MIMO Power Save Mode -> No SMPS' },
+        @{ Keyword = '*PacketCoalescing';        Target = '0'; DisplayLike = '*Disabled*'; Label = 'Packet Coalescing -> Disabled' },
+        @{ Keyword = 'RoamingPreferredBandType'; Target = '2'; DisplayLike = '*5GHz*';     Label = 'Preferred Band -> Prefer 5GHz' },
+        @{ Keyword = 'RoamAggressiveness';       Target = '0'; DisplayLike = '*Lowest*';   Label = 'Roaming Aggressiveness -> Lowest' }
     )
     try {
         $advProps = @(Get-NetAdapterAdvancedProperty -Name $wifi.Name -ErrorAction SilentlyContinue)
@@ -144,9 +176,20 @@ if (-not $SkipWifiProps -and $wifi) {
             $match = $advProps | Where-Object { $_.RegistryKeyword -eq $want.Keyword } | Select-Object -First 1
             if (-not $match) { continue }
             $curVal = "$($match.RegistryValue)"
+            $curDisp = "$($match.DisplayValue)"
             if ($curVal -eq $want.Target) { continue }
-            $validVals = @($match.ValidRegistryValues | ForEach-Object { "$_" })
-            if ($validVals.Count -gt 0 -and ($validVals -notcontains $want.Target)) { continue }
+            # Never downgrade Wi-Fi 6E/7 adapters already preferring 6 GHz
+            if ($want.Keyword -eq 'RoamingPreferredBandType' -and ($curVal -eq '3' -or $curDisp -like '*6GHz*')) { continue }
+
+            $validVals = @($match.ValidRegistryValues | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { "$_" })
+            $validDisp = @($match.ValidDisplayValues  | Where-Object { $null -ne $_ -and "$_" -ne '' } | ForEach-Object { "$_" })
+            if ($validVals.Count -gt 0) {
+                $targetIdx = [Array]::IndexOf($validVals, $want.Target)
+                if ($targetIdx -lt 0) { continue }
+                if ($validDisp.Count -eq $validVals.Count -and ($validDisp[$targetIdx] -notlike $want.DisplayLike)) {
+                    continue
+                }
+            }
             $plannedWifiProps += [PSCustomObject]@{
                 AdapterName     = $wifi.Name
                 RegistryKeyword = $want.Keyword
@@ -159,30 +202,36 @@ if (-not $SkipWifiProps -and $wifi) {
     } catch {}
 }
 
-# --- 5. Plan Optional DNS Switch ---
+# --- 5. Plan Optional DNS Switch (independent IPv4/IPv6 + DHCP vs Static awareness) ---
 $plannedDns = $null
 if ($DnsMode -ne 'Keep' -and $wifi) {
-    $dnsServers = switch ($DnsMode) {
-        'CloudflareGoogle' { @('1.1.1.1', '8.8.8.8', '2606:4700:4700::1111', '2001:4860:4860::8888') }
-        'GoogleCloudflare' { @('8.8.8.8', '1.1.1.1', '2001:4860:4860::8888', '2606:4700:4700::1111') }
-        'Quad9'            { @('9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9') }
-        'DHCP'             { @() }
+    $v4New = @()
+    $v6New = @()
+    switch ($DnsMode) {
+        'CloudflareGoogle' {
+            $v4New = @('1.1.1.1', '8.8.8.8')
+            $v6New = @('2606:4700:4700::1111', '2001:4860:4860::8888')
+        }
+        'GoogleCloudflare' {
+            $v4New = @('8.8.8.8', '1.1.1.1')
+            $v6New = @('2001:4860:4860::8888', '2606:4700:4700::1111')
+        }
+        'Quad9' {
+            $v4New = @('9.9.9.9', '149.112.112.112')
+            $v6New = @('2620:fe::fe', '2620:fe::9')
+        }
+        'DHCP' {
+            $v4New = @()
+            $v6New = @()
+        }
     }
-    $prevDns = @()
-    try {
-        $prevDns = @(Get-DnsClientServerAddress -InterfaceAlias $wifi.Name -ErrorAction SilentlyContinue | ForEach-Object {
-            [ordered]@{
-                InterfaceAlias  = $_.InterfaceAlias
-                AddressFamily   = [int]$_.AddressFamily
-                ServerAddresses = @($_.ServerAddresses)
-            }
-        })
-    } catch {}
+    $prevDnsState = Get-AdapterDnsState -Adapter $wifi
     $plannedDns = [PSCustomObject]@{
-        AdapterName     = $wifi.Name
-        Mode            = $DnsMode
-        NewServers      = $dnsServers
-        PreviousRecords = $prevDns
+        AdapterName   = $wifi.Name
+        Mode          = $DnsMode
+        NewIPv4       = $v4New
+        NewIPv6       = $v6New
+        PreviousState = $prevDnsState
     }
 }
 
@@ -210,8 +259,12 @@ if ($plannedWifiProps.Count -gt 0) {
     }
 }
 if ($plannedDns) {
-    $dnsDesc = if ($plannedDns.Mode -eq 'DHCP') { 'Reset to automatic (DHCP)' } else { $plannedDns.NewServers -join ', ' }
-    Write-Host ("  [DNS] Set '{0}' DNS -> {1}" -f $plannedDns.AdapterName, $dnsDesc) -ForegroundColor White
+    $dnsDesc = if ($plannedDns.Mode -eq 'DHCP') {
+        'Reset to automatic (DHCP)'
+    } else {
+        "IPv4: $($plannedDns.NewIPv4 -join ', ') | IPv6: $($plannedDns.NewIPv6 -join ', ')"
+    }
+    Write-Host ("  [DNS] Set '{0}' DNS -> {1} (Current: IPv4={2}, IPv6={3})" -f $plannedDns.AdapterName, $dnsDesc, $plannedDns.PreviousState.IPv4Mode, $plannedDns.PreviousState.IPv6Mode) -ForegroundColor White
 }
 
 if ($totalChanges -eq 0) {
@@ -254,20 +307,18 @@ $logFile = Get-UniquePath -BasePath (Join-Path $logsDir "usb-wifi-tune-$stamp") 
 Write-CleanYourPCLog -Path $logFile -Message ("=== CleanYourPC USB/Wi-Fi Tuner v{0} | Changes={1} ===" -f $CleanYourPCVersion, $totalChanges)
 
 $usbWifiBackup = [ordered]@{
-    version    = $CleanYourPCVersion
-    created_at = (Get-Date -Format 'o')
-    power_devs = @($plannedPowerDevs | ForEach-Object {
+    version       = $CleanYourPCVersion
+    created_at    = (Get-Date -Format 'o')
+    power_devs    = @($plannedPowerDevs | ForEach-Object {
         [ordered]@{ InstanceName = $_.InstanceName; FriendlyName = $_.FriendlyName; Enable = $_.PreviousValue }
     })
     ndis_bindings = @($plannedNdis | ForEach-Object {
         [ordered]@{ AdapterName = $_.AdapterName; ComponentID = $_.ComponentID; DisplayName = $_.DisplayName; Enabled = $_.PreviousEnabled }
     })
-    wifi_props = @($plannedWifiProps | ForEach-Object {
+    wifi_props    = @($plannedWifiProps | ForEach-Object {
         [ordered]@{ AdapterName = $_.AdapterName; RegistryKeyword = $_.RegistryKeyword; DisplayName = $_.DisplayName; PreviousValue = $_.PreviousValue }
     })
-    dns = if ($plannedDns) {
-        [ordered]@{ AdapterName = $plannedDns.AdapterName; PreviousRecords = @($plannedDns.PreviousRecords) }
-    } else { $null }
+    dns           = if ($plannedDns) { $plannedDns.PreviousState } else { $null }
 }
 
 $manifestItems = @()
@@ -289,7 +340,7 @@ Write-Utf8NoBomFile -Path (Join-Path $backupDir 'manifest.json') -Content ($mani
 Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
 Write-CleanYourPCLog -Path $logFile -Message ("[BACKUP] Saved usb-wifi.json ({0} items) to backups\backup-{1}" -f $manifestItems.Count, $stamp)
 
-# --- Step 2: Apply Changes ---
+# --- Step 2: Apply Changes (DNS before Restart-NetAdapter to avoid adapter restart races) ---
 $applied = 0
 $failed  = 0
 
@@ -298,6 +349,7 @@ if ($plannedPowerDevs.Count -gt 0) {
     foreach ($pd in $plannedPowerDevs) { $wantInst[$pd.InstanceName.ToUpperInvariant()] = $pd.FriendlyName }
     $livePwr = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue)
     foreach ($item in $livePwr) {
+        if (-not $item.InstanceName) { continue }
         $k = $item.InstanceName.ToUpperInvariant()
         if ($wantInst.ContainsKey($k) -and $item.Enable -eq $true) {
             try {
@@ -328,6 +380,31 @@ foreach ($nf in $plannedNdis) {
     }
 }
 
+if ($plannedDns) {
+    try {
+        if ($plannedDns.Mode -eq 'DHCP') {
+            Set-DnsClientServerAddress -InterfaceAlias $plannedDns.AdapterName -ResetServerAddresses -ErrorAction Stop
+        } else {
+            Set-DnsClientServerAddress -InterfaceAlias $plannedDns.AdapterName -ServerAddresses $plannedDns.NewIPv4 -ErrorAction Stop
+            if ($plannedDns.NewIPv6.Count -gt 0) {
+                try {
+                    Set-DnsClientServerAddress -InterfaceAlias $plannedDns.AdapterName -ServerAddresses $plannedDns.NewIPv6 -ErrorAction Stop
+                } catch {
+                    Write-Host ("  [INFO] IPv6 DNS skipped on '{0}' (IPv6 may be disabled)." -f $plannedDns.AdapterName) -ForegroundColor DarkGray
+                }
+            }
+        }
+        Clear-DnsClientCache -ErrorAction SilentlyContinue
+        $applied++
+        Write-Host ("  [OK] Updated DNS on '{0}' ({1})" -f $plannedDns.AdapterName, $plannedDns.Mode) -ForegroundColor Green
+        Write-CleanYourPCLog -Path $logFile -Message ("[OK] Updated DNS on {0} -> {1}" -f $plannedDns.AdapterName, $plannedDns.Mode)
+    } catch {
+        $failed++
+        Write-Host ("  [WARN] Could not update DNS: {0}" -f $_.Exception.Message) -ForegroundColor Yellow
+        Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed DNS update: {0}" -f $_.Exception.Message)
+    }
+}
+
 if ($plannedWifiProps.Count -gt 0 -and $wifi) {
     $propsChanged = 0
     foreach ($wp in $plannedWifiProps) {
@@ -346,24 +423,6 @@ if ($plannedWifiProps.Count -gt 0 -and $wifi) {
     if ($propsChanged -gt 0) {
         Write-Host ("  Restarting '{0}' adapter to apply Wi-Fi tuning..." -f $wifi.Name) -ForegroundColor Cyan
         Restart-NetAdapter -Name $wifi.Name -ErrorAction SilentlyContinue
-    }
-}
-
-if ($plannedDns) {
-    try {
-        if ($plannedDns.Mode -eq 'DHCP') {
-            Set-DnsClientServerAddress -InterfaceAlias $plannedDns.AdapterName -ResetServerAddresses -ErrorAction Stop
-        } else {
-            Set-DnsClientServerAddress -InterfaceAlias $plannedDns.AdapterName -ServerAddresses $plannedDns.NewServers -ErrorAction Stop
-        }
-        Clear-DnsClientCache -ErrorAction SilentlyContinue
-        $applied++
-        Write-Host ("  [OK] Updated DNS on '{0}' ({1})" -f $plannedDns.AdapterName, $plannedDns.Mode) -ForegroundColor Green
-        Write-CleanYourPCLog -Path $logFile -Message ("[OK] Updated DNS on {0} -> {1}" -f $plannedDns.AdapterName, $plannedDns.Mode)
-    } catch {
-        $failed++
-        Write-Host ("  [WARN] Could not update DNS: {0}" -f $_.Exception.Message) -ForegroundColor Yellow
-        Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed DNS update: {0}" -f $_.Exception.Message)
     }
 }
 

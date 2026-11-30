@@ -85,7 +85,7 @@ def parse_debloat_list(text: str) -> tuple[dict[str, str], dict[str, str]]:
             line = left.strip()
             note = right.strip()
 
-        if ":" not in line or " " in line:
+        if ":" not in line:
             continue
         item_type, target = line.split(":", 1)
         item_type = item_type.strip().lower()

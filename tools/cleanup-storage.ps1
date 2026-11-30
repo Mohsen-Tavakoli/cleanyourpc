@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC v0.5.0 — Safe, Opt-In Storage Cleanup (%TEMP% & Optional Official DISM).
+    CleanYourPC — Safe, Opt-In Storage Cleanup (%TEMP% & Optional Official DISM).
 .DESCRIPTION
     100% offline, zero external dependencies. Scans recoverable temp space first and NEVER
     touches Documents, Desktop, Pictures, Downloads, OneDrive, or personal files.

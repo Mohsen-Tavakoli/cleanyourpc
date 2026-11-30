@@ -14,15 +14,15 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
         running_svcs = m.get("running_services")
         if running_svcs is None:
             running_svcs = sum(
-                1 for s in snap.get("services", []) if str(s.get("state", "")).lower() == "running"
+                1 for s in (snap.get("services") or []) if s and str(s.get("state", "")).lower() == "running"
             )
         appx_cnt = m.get("appx_count")
         if appx_cnt is None:
-            appx_cnt = len(snap.get("appx", []))
+            appx_cnt = len(snap.get("appx") or [])
         startup_cnt = m.get("startup_count")
         if startup_cnt is None:
             startup_cnt = sum(
-                1 for r in snap.get("startup", []) if r.get("enabled", True) is not False
+                1 for r in (snap.get("startup") or []) if r and r.get("enabled", True) is not False
             )
         return {
             "ram_free_gb": m.get("ram_free_gb"),
@@ -41,12 +41,12 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
         diff = a_val - b_val
         return round(diff, 2) if isinstance(diff, float) else diff
 
-    b_appx = set(str(x) for x in before.get("appx", []))
-    a_appx = set(str(x) for x in after.get("appx", []))
+    b_appx = set(str(x) for x in (before.get("appx") or []) if x)
+    a_appx = set(str(x) for x in (after.get("appx") or []) if x)
     removed_appx = sorted(b_appx - a_appx)
 
-    b_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in before.get("services", []) if s.get("name")}
-    a_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in after.get("services", []) if s.get("name")}
+    b_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (before.get("services") or []) if s and s.get("name")}
+    a_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (after.get("services") or []) if s and s.get("name")}
     disabled_services = sorted(
         name for name, prev_mode in b_svcs.items()
         if prev_mode != "disabled" and a_svcs.get(name) == "disabled"
@@ -56,19 +56,19 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
         if prev_mode in {"auto", "automatic"} and a_svcs.get(name) == "manual"
     )
 
-    b_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in before.get("tasks", []) if t.get("name")}
-    a_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in after.get("tasks", []) if t.get("name")}
+    b_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in (before.get("tasks") or []) if t and t.get("name")}
+    a_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in (after.get("tasks") or []) if t and t.get("name")}
     disabled_tasks = sorted(
         name for name, prev_state in b_tasks.items()
         if prev_state != "disabled" and a_tasks.get(name) == "disabled"
     )
 
-    b_startup = {str(r["name"]) for r in before.get("startup", []) if r.get("name")}
-    a_startup = {str(r["name"]) for r in after.get("startup", []) if r.get("name")}
+    b_startup = {str(r["name"]) for r in (before.get("startup") or []) if r and r.get("name") and r.get("enabled", True) is not False}
+    a_startup = {str(r["name"]) for r in (after.get("startup") or []) if r and r.get("name") and r.get("enabled", True) is not False}
     removed_startup = sorted(b_startup - a_startup)
 
-    b_traps = set(str(t) for t in before.get("traps", []))
-    a_traps = set(str(t) for t in after.get("traps", []))
+    b_traps = set(str(t) for t in (before.get("traps") or []) if t)
+    a_traps = set(str(t) for t in (after.get("traps") or []) if t)
     resolved_traps = sorted(b_traps - a_traps)
 
     return {

@@ -125,9 +125,21 @@ $installedTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Obje
 
 $installedStartup = @()
 $runPaths = @(
-    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $false },
-    @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $true },
-    @{ Path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; NeedsAdmin = $true }
+    @{
+        Path         = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        NeedsAdmin   = $false
+    },
+    @{
+        Path         = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+        NeedsAdmin   = $true
+    },
+    @{
+        Path         = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
+        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
+        NeedsAdmin   = $true
+    }
 )
 foreach ($rp in $runPaths) {
     if (Test-Path $rp.Path) {
@@ -135,6 +147,7 @@ foreach ($rp in $runPaths) {
         if ($regItem) {
             foreach ($vn in $regItem.GetValueNames()) {
                 if ([string]::IsNullOrWhiteSpace($vn)) { continue }
+                if (-not (Test-StartupEntryEnabled -ApprovedPath $rp.ApprovedPath -EntryName $vn)) { continue }
                 $installedStartup += [PSCustomObject]@{
                     Name       = $vn
                     Path       = $rp.Path
@@ -147,7 +160,7 @@ foreach ($rp in $runPaths) {
     }
 }
 
-# Optional profile filter (with up-front protected.json safety screening)
+# Optional profile filter (with up-front protected.json safety screening; supports spaces in service/task names)
 $profileTargets = $null
 $profileBlockedCount = 0
 if ($ProfilePath) {
@@ -158,9 +171,10 @@ if ($ProfilePath) {
     $profileTargets = @()
     foreach ($rawLine in (Get-Content $ProfilePath -Encoding UTF8)) {
         $l = $rawLine.Trim()
-        if ($l -and -not $l.StartsWith('#') -and $l -match '^(appx|service|task|startup|tweak):([^\s#]+)') {
+        if ($l -and -not $l.StartsWith('#') -and $l -match '^(appx|service|task|startup|tweak):([^#]+?)(?:\s*#.*)?$') {
             $pType = $matches[1].ToLower()
-            $pTarget = $matches[2]
+            $pTarget = $matches[2].Trim()
+            if ([string]::IsNullOrWhiteSpace($pTarget)) { continue }
             if ($pType -ne 'tweak') {
                 $protReason = Test-IsProtected -Type $pType -TargetName $pTarget -ProtectedRules $protectedRules
                 if ($protReason) {
@@ -570,14 +584,13 @@ foreach ($s in $selected) {
 }
 
 if ($ExportProfile) {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $lines = @(
         "# Generated offline by CleanYourPC",
         "# Apply on a matching PC via: .\tools\cleanyourpc.ps1 -ProfilePath <this-file>",
         ""
     )
     foreach ($s in $selected) { $lines += ("{0}:{1}  # {2}" -f $s.Type, $s.Target, $s.Name) }
-    [System.IO.File]::WriteAllText($ExportProfile, ($lines -join "`n") + "`n", $utf8NoBom)
+    Write-Utf8NoBomFile -Path $ExportProfile -Content (($lines -join "`n") + "`n")
     Write-Host ("`n[EXPORT] Saved reusable profile to: {0}" -f $ExportProfile) -ForegroundColor Cyan
 }
 
@@ -662,13 +675,12 @@ foreach ($s in $selected) {
     }
 }
 
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'services.json'), ($svcBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'tasks.json'), ($taskBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'startup.json'), ($startupBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'appx.json'), ($appxBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'registry.json'), ($regBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'power.json'), ($powerBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'services.json') -Content ($svcBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'tasks.json') -Content ($taskBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'startup.json') -Content ($startupBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'appx.json') -Content ($appxBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'registry.json') -Content ($regBackup | ConvertTo-Json -Depth 4)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'power.json') -Content ($powerBackup | ConvertTo-Json -Depth 4)
 
 $manifest = [ordered]@{
     version    = $CleanYourPCVersion
@@ -678,7 +690,7 @@ $manifest = [ordered]@{
     count      = $selected.Count
     items      = @($selected | ForEach-Object { "$($_.Type):$($_.Target)" })
 }
-[System.IO.File]::WriteAllText((Join-Path $backupDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $utf8NoBom)
+Write-Utf8NoBomFile -Path (Join-Path $backupDir 'manifest.json') -Content ($manifest | ConvertTo-Json -Depth 4)
 
 Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
 Write-SessionLog ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $selected.Count, $stamp)

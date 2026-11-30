@@ -25,8 +25,8 @@ appx:Microsoft.XboxSpeechToTextOverlay          # Unused Xbox speech overlay
 # --- Services (Disabled or Set to Manual) ---
 service:RetailDemo                              # Unused Retail Demo service
 service:dmwappushservice                        # WAP Push telemetry routing
-service:DoSvc                                   # Delivery Optimization (Set to Manual)
 service:MapsBroker                              # Downloaded Maps Manager (Set to Manual)
+# service:DoSvc                                 # KEPT/MANUAL: Delivery Optimization (use tweak:disable-delivery-opt-p2p instead of disabling)
 
 # --- Scheduled Tasks ---
 task:Consolidator                               # Windows CEIP telemetry task

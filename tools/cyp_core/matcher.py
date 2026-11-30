@@ -28,27 +28,32 @@ def match_snapshot(
     consensus_stats, total_profiles = load_examples_consensus(examples_dir)
     os_tag = snapshot.get("os", {}).get("tag", "win11")
 
+    services_list = snapshot.get("services") or []
+    tasks_list = snapshot.get("tasks") or []
+    startup_list = snapshot.get("startup") or []
+    appx_list = snapshot.get("appx") or []
+
     service_modes = {
         str(s["name"]).lower(): str(s.get("start_mode", "")).lower()
-        for s in snapshot.get("services", [])
-        if s.get("name")
+        for s in services_list
+        if s and s.get("name")
     }
     live_targets: dict[str, list[str]] = {
-        "appx": [str(x) for x in snapshot.get("appx", [])],
+        "appx": [str(x) for x in appx_list if x],
         "service": [
             str(s["name"])
-            for s in snapshot.get("services", [])
-            if str(s.get("start_mode", "")).lower() != "disabled"
+            for s in services_list
+            if s and s.get("name") and str(s.get("start_mode", "")).lower() != "disabled"
         ],
         "task": [
             str(t["name"])
-            for t in snapshot.get("tasks", [])
-            if str(t.get("state", "")).lower() != "disabled"
+            for t in tasks_list
+            if t and t.get("name") and str(t.get("state", "")).lower() != "disabled"
         ],
         "startup": [
             str(r["name"])
-            for r in snapshot.get("startup", [])
-            if r.get("enabled", True) is not False
+            for r in startup_list
+            if r and r.get("name") and r.get("enabled", True) is not False
         ],
     }
 
@@ -181,10 +186,10 @@ def match_snapshot(
         )
     )
     return {
-        "os": snapshot.get("os", {}),
-        "hardware": snapshot.get("hardware", {}),
+        "os": snapshot.get("os") or {},
+        "hardware": snapshot.get("hardware") or {},
         "total_profiles": total_profiles,
         "matches": matches,
         "protected_hits": protected_hits,
-        "traps": snapshot.get("traps", []),
+        "traps": snapshot.get("traps") or [],
     }

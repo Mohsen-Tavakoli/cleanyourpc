@@ -67,12 +67,68 @@ function Protect-SanitizedText {
     param([string]$Text)
     if ($null -eq $Text) { return '' }
     $safe = $Text
-    if ($env:USERPROFILE)  { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
-    if ($env:USERNAME)     { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
-    if ($env:COMPUTERNAME) { $safe = $safe -ireplace [regex]::Escape($env:COMPUTERNAME), '<PC>' }
+    if ($env:USERPROFILE) {
+        $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>')
+        $escapedProfile = $env:USERPROFILE.Replace('\', '\\')
+        if ($escapedProfile -ne $env:USERPROFILE) {
+            $safe = $safe.Replace($escapedProfile, '<USERPROFILE>')
+        }
+    }
+    if ($env:USERNAME -and $env:USERNAME.Length -ge 3) {
+        $safe = $safe -ireplace ('(?<![A-Za-z0-9_])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9_])'), '<USER>'
+    }
+    if ($env:COMPUTERNAME -and $env:COMPUTERNAME.Length -ge 3) {
+        $safe = $safe -ireplace ('(?<![A-Za-z0-9_])' + [regex]::Escape($env:COMPUTERNAME) + '(?![A-Za-z0-9_])'), '<PC>'
+    }
     # Scrub Windows User SIDs (e.g., OneDrive Reporting Task-S-1-5-21-...)
     $safe = $safe -replace 'S-1-5-21-\d+-\d+-\d+-\d+', '<USER-SID>'
     return $safe
+}
+
+function Protect-SanitizedObject {
+    param($InputObject)
+    if ($null -eq $InputObject) { return $null }
+    if ($InputObject -is [string]) {
+        return (Protect-SanitizedText -Text $InputObject)
+    }
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        $copy = [ordered]@{}
+        foreach ($k in $InputObject.Keys) {
+            $copy[$k] = Protect-SanitizedObject -InputObject $InputObject[$k]
+        }
+        return $copy
+    }
+    if ($InputObject -is [System.Collections.IEnumerable]) {
+        $list = @()
+        foreach ($el in $InputObject) {
+            $list += ,(Protect-SanitizedObject -InputObject $el)
+        }
+        return ,$list
+    }
+    if ($InputObject -is [PSCustomObject]) {
+        $copy = [ordered]@{}
+        foreach ($p in $InputObject.PSObject.Properties) {
+            $copy[$p.Name] = Protect-SanitizedObject -InputObject $p.Value
+        }
+        return $copy
+    }
+    return $InputObject
+}
+
+function Test-StartupEntryEnabled {
+    param([string]$ApprovedPath, [string]$EntryName)
+    if (-not $ApprovedPath -or -not (Test-Path $ApprovedPath)) { return $true }
+    try {
+        $item = Get-Item -Path $ApprovedPath -ErrorAction Stop
+        if ($item.GetValueNames() -contains $EntryName) {
+            $bytes = $item.GetValue($EntryName)
+            if ($bytes -is [byte[]] -and $bytes.Length -ge 1) {
+                # Odd first byte (0x03, 0x05, 0x07...) means disabled in Task Manager; even (0x02/0x06) means enabled.
+                return (($bytes[0] % 2) -eq 0)
+            }
+        }
+    } catch {}
+    return $true
 }
 
 function New-CleanYourPCRestorePoint {
@@ -101,7 +157,8 @@ function New-CleanYourPCRestorePoint {
         }
         # Bypass Windows' silent 24-hour restore-point creation throttle
         New-ItemProperty -Path $srKey -Name 'SystemRestorePointCreationFrequency' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
-        Enable-ComputerRestore -Drive 'C:\' -ErrorAction SilentlyContinue
+        $sysDrive = if ($env:SystemDrive) { "$env:SystemDrive\" } else { 'C:\' }
+        Enable-ComputerRestore -Drive $sysDrive -ErrorAction SilentlyContinue
         Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
         if ($LogPath) { Write-CleanYourPCLog -Path $LogPath -Message "[RESTORE-POINT] Created: $Description" }
         return [PSCustomObject]@{ Status = 'Created'; Message = $Description }
@@ -260,8 +317,10 @@ function Load-ExamplesConsensus {
                 $line = $line.Substring(1).Trim()
             }
 
-            if ($line -match '^(appx|service|task|startup|tweak):([^\s#]+)(?:\s*#\s*(.*))?$') {
-                $key = ($matches[1].ToLower() + ':' + $matches[2].ToLower())
+            if ($line -match '^(appx|service|task|startup|tweak):([^#]+?)(?:\s*#\s*(.*))?$') {
+                $parsedTarget = $matches[2].Trim()
+                if ([string]::IsNullOrWhiteSpace($parsedTarget)) { continue }
+                $key = ($matches[1].ToLower() + ':' + $parsedTarget.ToLower())
                 $note = if ($matches[3]) { $matches[3].Trim() } else { '' }
                 if ($seenInFile.ContainsKey($key)) { continue }
                 $seenInFile[$key] = $true

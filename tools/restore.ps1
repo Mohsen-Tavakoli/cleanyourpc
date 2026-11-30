@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC v0.4.0 — 1-Command Full Rollback & Multi-Session Backup Inspector.
+    CleanYourPC — 1-Command Full Rollback & Multi-Session Backup Inspector.
 .DESCRIPTION
     Lists available timestamped backups (`-ListBackups`), restores the latest or a specific
     backup (`-BackupDir`), or reverts ALL sessions newest-to-oldest (`-RestoreAll`), while
@@ -70,7 +70,7 @@ if ($RestoreAll) {
     }
     $targetDirs = @($all | ForEach-Object { $_.FullName })
 } elseif ($BackupDir) {
-    if (-not (Test-Path $BackupDir)) {
+    if (-not (Test-Path -Path $BackupDir -PathType Container)) {
         Write-Error "Backup directory not found: $BackupDir"
         exit 1
     }
@@ -233,6 +233,7 @@ foreach ($dir in $targetDirs) {
                 if ($pwrMap.Count -gt 0) {
                     $restoredPwr = 0
                     Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | ForEach-Object {
+                        if (-not $_.InstanceName) { return }
                         $key = $_.InstanceName.ToUpperInvariant()
                         if ($pwrMap.ContainsKey($key) -and $_.Enable -ne $pwrMap[$key]) {
                             try {
@@ -256,6 +257,31 @@ foreach ($dir in $targetDirs) {
                     }
                 }
 
+                # Restore DNS before adapter restart (reset both to DHCP first, then re-apply any Static family independently)
+                if ($uw.dns -and $uw.dns.AdapterName) {
+                    try {
+                        Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ResetServerAddresses -ErrorAction Stop
+                        if ($uw.dns.IPv4Mode -eq 'Static') {
+                            $v4List = @($uw.dns.IPv4Servers | Where-Object { -not [string]::IsNullOrWhiteSpace("$_") })
+                            if ($v4List.Count -gt 0) {
+                                Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ServerAddresses $v4List -ErrorAction Stop
+                            }
+                        }
+                        if ($uw.dns.IPv6Mode -eq 'Static') {
+                            $v6List = @($uw.dns.IPv6Servers | Where-Object { -not [string]::IsNullOrWhiteSpace("$_") })
+                            if ($v6List.Count -gt 0) {
+                                try {
+                                    Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ServerAddresses $v6List -ErrorAction Stop
+                                } catch {}
+                            }
+                        }
+                        Clear-DnsClientCache -ErrorAction SilentlyContinue
+                        Write-RestoreLog ("  [DNS] Restored DNS on '{0}' (IPv4={1}, IPv6={2})." -f $uw.dns.AdapterName, $uw.dns.IPv4Mode, $uw.dns.IPv6Mode) 'Green'
+                    } catch {
+                        Write-RestoreLog ("  [WARN] Could not restore DNS: {0}" -f $_.Exception.Message) 'Yellow'
+                    }
+                }
+
                 $restartedAdapters = @{}
                 foreach ($wp in @($uw.wifi_props)) {
                     if ($wp.AdapterName -and $wp.RegistryKeyword) {
@@ -270,24 +296,6 @@ foreach ($dir in $targetDirs) {
                 }
                 foreach ($adName in $restartedAdapters.Keys) {
                     Restart-NetAdapter -Name $adName -ErrorAction SilentlyContinue
-                }
-
-                if ($uw.dns -and $uw.dns.AdapterName) {
-                    $prevServers = @()
-                    foreach ($rec in @($uw.dns.PreviousRecords)) {
-                        $prevServers += @($rec.ServerAddresses)
-                    }
-                    try {
-                        if ($prevServers.Count -gt 0) {
-                            Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ServerAddresses $prevServers -ErrorAction Stop
-                        } else {
-                            Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ResetServerAddresses -ErrorAction Stop
-                        }
-                        Clear-DnsClientCache -ErrorAction SilentlyContinue
-                        Write-RestoreLog ("  [DNS] Restored DNS on '{0}'." -f $uw.dns.AdapterName) 'Green'
-                    } catch {
-                        Write-RestoreLog ("  [WARN] Could not restore DNS: {0}" -f $_.Exception.Message) 'Yellow'
-                    }
                 }
             } catch {
                 Write-RestoreLog ("  [WARN] Failed reading usb-wifi.json: {0}" -f $_.Exception.Message) 'Yellow'

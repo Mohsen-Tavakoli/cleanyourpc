@@ -282,6 +282,32 @@ class TestCleanYourPCNegativeValidation(unittest.TestCase):
             errors = cleanyourpc.validate_repo(cat, ex)
             self.assertTrue(any("disables protected target" in e for e in errors), f"Got: {errors}")
 
+    def test_validator_rejects_example_disabling_space_named_protected_service(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            (cat / "protected.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "rules": [
+                            {"type": "service", "pattern": "FlexNet Licensing Service*", "reason": "CAD license"},
+                            {"type": "service", "pattern": "AMD External Events Utility", "reason": "AMD display"},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            pc = ex / "bad-space-pc"
+            pc.mkdir()
+            (pc / "debloat.txt").write_text(
+                "service:FlexNet Licensing Service 64  # bad\n"
+                "service:AMD External Events Utility   # bad\n",
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("flexnet licensing service 64" in e for e in errors), f"Got: {errors}")
+            self.assertTrue(any("amd external events utility" in e for e in errors), f"Got: {errors}")
+
     def test_validator_rejects_invalid_service_action(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cat, ex = self._make_temp_repo(Path(td))
@@ -407,14 +433,50 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
 
     def test_parse_debloat_list_supports_tweaks_and_kept(self) -> None:
         sample = """
-        appx:Microsoft.BingNews         # Bing News
-        tweak:disable-bing-start-search # Local search only
-        # service:AsusSystemControlInterfaceV3  # KEPT: ASUS Fn/fan driver
+        appx:Microsoft.BingNews                   # Bing News
+        service:Killer Network Service            # Space-named service
+        task:Microsoft Compatibility Appraiser    # Space-named task
+        tweak:disable-bing-start-search           # Local search only
+        # service:AsusSystemControlInterfaceV3    # KEPT: ASUS Fn/fan driver
+        # service:FlexNet Licensing Service 64    # KEPT: CAD licensing
         """
         disabled, kept = cleanyourpc.parse_debloat_list(sample)
         self.assertIn("appx:microsoft.bingnews", disabled)
+        self.assertIn("service:killer network service", disabled)
+        self.assertIn("task:microsoft compatibility appraiser", disabled)
         self.assertIn("tweak:disable-bing-start-search", disabled)
         self.assertIn("service:asussystemcontrolinterfacev3", kept)
+        self.assertIn("service:flexnet licensing service 64", kept)
+
+    def test_compare_and_match_handle_disabled_startup_and_null_fields(self) -> None:
+        before = {
+            "os": {"tag": "win11"},
+            "hardware": None,
+            "appx": None,
+            "services": None,
+            "tasks": None,
+            "startup": [
+                {"name": "UpdaterA", "enabled": True},
+                {"name": "AlreadyOff", "enabled": False},
+            ],
+            "traps": None,
+        }
+        after = {
+            "os": {"tag": "win11"},
+            "appx": [],
+            "services": [],
+            "tasks": [],
+            "startup": [
+                {"name": "UpdaterA", "enabled": False},
+                {"name": "AlreadyOff", "enabled": False},
+            ],
+        }
+        matched = cleanyourpc.match_snapshot(before, include_unknown=True)
+        self.assertEqual([m["target"] for m in matched["matches"]], ["UpdaterA"])
+
+        diff = cleanyourpc.compare_snapshots(before, after)
+        self.assertEqual(diff["deltas"]["startup_count"], -1)
+        self.assertEqual(diff["removed_startup"], ["UpdaterA"])
 
     def test_cli_validate_and_match_json_and_interactive_export(self) -> None:
         val = subprocess.run([sys.executable, str(CLI_SCRIPT), "validate"], capture_output=True, text=True)

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC v0.5.0 — Universal Windows 10 & 11 CPU Boost Mode Switcher (AMD Ryzen & Intel).
+    CleanYourPC — Universal Windows 10 & 11 CPU Boost Mode Switcher (AMD Ryzen & Intel).
 .DESCRIPTION
     100% offline, zero external dependencies, works on any active Windows power plan.
     Uses Windows' native Processor Performance Boost Mode (PERFBOOSTMODE) — no third-party

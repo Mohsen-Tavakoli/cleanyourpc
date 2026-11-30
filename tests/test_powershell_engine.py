@@ -51,12 +51,26 @@ class TestPowerShellEngine(unittest.TestCase):
             f"$v = Get-CleanYourPCVersion; "
             f"$rules = Load-ProtectedRules; "
             f"$prot = Test-IsProtected -Type 'service' -TargetName 'WinDefend' -ProtectedRules $rules; "
-            f"$san = Protect-SanitizedText -Text 'OneDrive Reporting Task-S-1-5-21-123456789-987654321-111222333-1001'; "
-            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|SAN=$san\""
+            f"$obj = [ordered]@{{ enabled = $true; task = 'OneDrive Reporting Task-S-1-5-21-123456789-987654321-111222333-1001' }}; "
+            f"$cleanJson = (Protect-SanitizedObject -InputObject $obj) | ConvertTo-Json -Compress; "
+            f"Write-Output \"VER=$v|PROT=$($null -ne $prot)|JSON=$cleanJson\""
         )
         res = run_ps(["-Command", cmd])
         self.assertEqual(res.returncode, 0, f"common.ps1 dot-source failed:\n{res.stderr}")
-        self.assertIn(f"VER={ver}|PROT=True|SAN=OneDrive Reporting Task-<USER-SID>", res.stdout)
+        self.assertIn(f"VER={ver}|PROT=True|", res.stdout)
+        import json
+        json_part = res.stdout.strip().split("JSON=", 1)[1]
+        parsed = json.loads(json_part)
+        self.assertIs(parsed["enabled"], True)
+        self.assertEqual(parsed["task"], "OneDrive Reporting Task-<USER-SID>")
+
+    def test_driver_backup_restore_rejects_missing_and_empty_dirs(self) -> None:
+        missing = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Restore", "-BackupDir", "C:\\NonExistent\\CleanYourPC\\Drivers"])
+        self.assertNotEqual(missing.returncode, 0, "Expected driver-backup Restore to fail for missing dir")
+
+        with tempfile.TemporaryDirectory() as td:
+            empty = run_ps(["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "Restore", "-BackupDir", td])
+            self.assertNotEqual(empty.returncode, 0, "Expected driver-backup Restore to fail for dir with no .inf files")
 
     def test_driver_backup_list_and_dry_run_make_zero_changes(self) -> None:
         backups_dir = REPO_ROOT / "backups"
@@ -91,6 +105,8 @@ class TestPowerShellEngine(unittest.TestCase):
                         "service:WinDefend",
                         "service:GameInputRedistService",
                         "service:HPOmenCap",
+                        "service:AMD External Events Utility",
+                        "service:FlexNet Licensing Service 64",
                         "appx:Microsoft.WindowsStore",
                     ]
                 )
@@ -112,6 +128,8 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("[BLOCKED] Profile requested protected target service:WinDefend", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target service:GameInputRedistService", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target service:HPOmenCap", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:AMD External Events Utility", res.stdout)
+            self.assertIn("[BLOCKED] Profile requested protected target service:FlexNet Licensing Service 64", res.stdout)
             self.assertIn("[BLOCKED] Profile requested protected target appx:Microsoft.WindowsStore", res.stdout)
             self.assertIn("Found 0 actionable item(s)", res.stdout)
 
