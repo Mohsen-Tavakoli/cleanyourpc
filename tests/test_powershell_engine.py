@@ -255,6 +255,17 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("usb_wifi_health", data)
             self.assertNotRegex(raw, r"S-1-5-21-\d+-\d+-\d+-\d+", "Snapshot must scrub Windows User SIDs")
 
+    def test_usb_wifi_tune_dry_run_makes_zero_changes(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+
+        res = run_ps(["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"])
+        self.assertEqual(res.returncode, 0, f"usb-wifi-tune -DryRun failed:\n{res.stderr}")
+        self.assertIn("[DRY-RUN] Preview complete.", res.stdout)
+
+        after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
+        self.assertEqual(before_backups, after_backups, "usb-wifi-tune -DryRun must not create backup folders")
+
     def test_powershell_banners_match_shared_version_file(self) -> None:
         ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         expected = f"CleanYourPC v{ver}"
@@ -264,6 +275,7 @@ class TestPowerShellEngine(unittest.TestCase):
             ["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "Status"],
             ["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"],
             ["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"],
+            ["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"],
         ):
             res = run_ps(args)
             self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")

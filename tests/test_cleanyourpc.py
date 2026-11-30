@@ -48,6 +48,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/cpu-boost.ps1",
             "tools/cleanup-storage.ps1",
             "tools/driver-backup.ps1",
+            "tools/usb-wifi-tune.ps1",
             "tools/lib/common.ps1",
             "tools/lib/ui.ps1",
             "tools/cleanyourpc.py",
@@ -118,17 +119,20 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_tweaks_catalog_loads_and_covers_win10_and_win11(self) -> None:
         tweaks = cleanyourpc.load_tweaks_catalog()
-        self.assertGreaterEqual(len(tweaks), 18)
-        ids = {t["id"] for t in tweaks}
-        self.assertIn("tweak:disable-bing-start-search", ids)
-        self.assertIn("tweak:disable-gamedvr", ids)
-        self.assertIn("tweak:fix-ac-pcie-aspm", ids)
-        self.assertIn("tweak:fix-ac-min-cpu", ids)
-        self.assertIn("tweak:disable-advertising-id", ids)
-        self.assertIn("tweak:show-file-extensions", ids)
-        self.assertIn("tweak:unhide-cpu-boost-mode", ids)
-        self.assertIn("tweak:enable-hags", ids)
-        self.assertIn("tweak:disable-onedrive-sync-policy", ids)
+        self.assertGreaterEqual(len(tweaks), 19)
+        by_id = {t["id"]: t for t in tweaks}
+        self.assertIn("tweak:disable-bing-start-search", by_id)
+        self.assertIn("tweak:disable-gamedvr", by_id)
+        self.assertIn("tweak:fix-ac-pcie-aspm", by_id)
+        self.assertIn("tweak:fix-ac-min-cpu", by_id)
+        self.assertIn("tweak:disable-ac-usb-selective-suspend", by_id)
+        self.assertEqual(by_id["tweak:disable-ac-usb-selective-suspend"]["kind"], "power_ac")
+        self.assertIn("tweak:disable-advertising-id", by_id)
+        self.assertIn("tweak:show-file-extensions", by_id)
+        self.assertIn("tweak:unhide-cpu-boost-mode", by_id)
+        self.assertIn("tweak:enable-hags", by_id)
+        self.assertIn("GTX 10-series", by_id["tweak:enable-hags"].get("learn_more", ""))
+        self.assertIn("tweak:disable-onedrive-sync-policy", by_id)
 
     def test_single_source_version_matches_across_repo(self) -> None:
         import cyp_core

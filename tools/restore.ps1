@@ -216,6 +216,84 @@ foreach ($dir in $targetDirs) {
             Write-RestoreLog ("  [APPX] Reinstall {0} from Microsoft Store when online." -f $a.Name) 'Cyan'
         }
     }
+
+    # 7. Restore USB & Wi-Fi Tuner Settings (usb-wifi.json)
+    $uwPath = Join-Path $dir 'usb-wifi.json'
+    if (Test-Path $uwPath) {
+        if (-not $isAdmin) {
+            Write-RestoreLog "  [SKIP] Restoring USB/Wi-Fi settings requires Administrator privileges." 'Yellow'
+        } else {
+            try {
+                $uw = Get-Content $uwPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+                $pwrMap = @{}
+                foreach ($pd in @($uw.power_devs)) {
+                    if ($pd.InstanceName) { $pwrMap[$pd.InstanceName.ToUpperInvariant()] = [bool]$pd.Enable }
+                }
+                if ($pwrMap.Count -gt 0) {
+                    $restoredPwr = 0
+                    Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | ForEach-Object {
+                        $key = $_.InstanceName.ToUpperInvariant()
+                        if ($pwrMap.ContainsKey($key) -and $_.Enable -ne $pwrMap[$key]) {
+                            try {
+                                $_.Enable = $pwrMap[$key]
+                                Set-CimInstance -InputObject $_ -ErrorAction Stop
+                                $restoredPwr++
+                            } catch {}
+                        }
+                    }
+                    Write-RestoreLog ("  [USB-PWR] Restored {0} device power-management flag(s)." -f $restoredPwr) 'Green'
+                }
+
+                foreach ($nb in @($uw.ndis_bindings)) {
+                    if ($nb.AdapterName -and $nb.ComponentID -and $nb.Enabled) {
+                        try {
+                            Enable-NetAdapterBinding -Name $nb.AdapterName -ComponentID $nb.ComponentID -ErrorAction Stop
+                            Write-RestoreLog ("  [NDIS] Re-enabled {0} on '{1}'" -f $nb.ComponentID, $nb.AdapterName) 'Green'
+                        } catch {
+                            Write-RestoreLog ("  [WARN] Could not re-enable {0}: {1}" -f $nb.ComponentID, $_.Exception.Message) 'Yellow'
+                        }
+                    }
+                }
+
+                $restartedAdapters = @{}
+                foreach ($wp in @($uw.wifi_props)) {
+                    if ($wp.AdapterName -and $wp.RegistryKeyword) {
+                        try {
+                            Set-NetAdapterAdvancedProperty -Name $wp.AdapterName -RegistryKeyword $wp.RegistryKeyword -RegistryValue "$($wp.PreviousValue)" -NoRestart -ErrorAction Stop
+                            $restartedAdapters[$wp.AdapterName] = $true
+                            Write-RestoreLog ("  [WIFI] Restored {0}={1} on '{2}'" -f $wp.RegistryKeyword, $wp.PreviousValue, $wp.AdapterName) 'Green'
+                        } catch {
+                            Write-RestoreLog ("  [WARN] Could not restore Wi-Fi prop {0}: {1}" -f $wp.RegistryKeyword, $_.Exception.Message) 'Yellow'
+                        }
+                    }
+                }
+                foreach ($adName in $restartedAdapters.Keys) {
+                    Restart-NetAdapter -Name $adName -ErrorAction SilentlyContinue
+                }
+
+                if ($uw.dns -and $uw.dns.AdapterName) {
+                    $prevServers = @()
+                    foreach ($rec in @($uw.dns.PreviousRecords)) {
+                        $prevServers += @($rec.ServerAddresses)
+                    }
+                    try {
+                        if ($prevServers.Count -gt 0) {
+                            Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ServerAddresses $prevServers -ErrorAction Stop
+                        } else {
+                            Set-DnsClientServerAddress -InterfaceAlias $uw.dns.AdapterName -ResetServerAddresses -ErrorAction Stop
+                        }
+                        Clear-DnsClientCache -ErrorAction SilentlyContinue
+                        Write-RestoreLog ("  [DNS] Restored DNS on '{0}'." -f $uw.dns.AdapterName) 'Green'
+                    } catch {
+                        Write-RestoreLog ("  [WARN] Could not restore DNS: {0}" -f $_.Exception.Message) 'Yellow'
+                    }
+                }
+            } catch {
+                Write-RestoreLog ("  [WARN] Failed reading usb-wifi.json: {0}" -f $_.Exception.Message) 'Yellow'
+            }
+        }
+    }
 }
 
 Write-RestoreLog "=== Restore complete ==="

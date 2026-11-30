@@ -18,12 +18,14 @@ echo   [4] Read-Only PC Audit ^& Hidden Performance Traps Report
 echo   [5] Restore From Backup (Latest or All Sessions)
 echo   [6] CPU Boost Mode Switcher (Cool ^& Quiet / Balanced / Max Turbo)
 echo   [7] Safe Storage Cleanup (Preview / Clear %%TEMP%% ^& Windows Cache)
+echo   [8] USB ^& Wi-Fi Low-Jitter Tuner (Preview / Apply, Reversible)
+echo   [9] Pre-Update Driver Backup ^& Rollback (100%% Offline pnputil)
 echo   [H] Beginner's Guide ^& Plain-English Glossary (Offline Help)
-echo   [8] Exit
+echo   [0] Exit
 echo.
 echo   Tip: During review, press [I] on any item for a plain-English Info Card!
 echo.
-set /p choice=Choose an option (1-8, or H): 
+set /p choice=Choose an option (0-9, or H): 
 
 if "%choice%"=="1" goto dryrun
 if "%choice%"=="2" goto apply
@@ -32,8 +34,10 @@ if "%choice%"=="4" goto audit
 if "%choice%"=="5" goto restore
 if "%choice%"=="6" goto cpuboost
 if "%choice%"=="7" goto storage
+if "%choice%"=="8" goto usbwifi
+if "%choice%"=="9" goto driverbackup
 if /I "%choice%"=="H" goto helpguide
-if "%choice%"=="8" goto end
+if "%choice%"=="0" goto end
 goto menu
 
 :dryrun
@@ -114,6 +118,38 @@ echo.
 set /p schoice=Choose storage cleanup option (1-3): 
 if "%schoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\cleanup-storage.ps1"
 if "%schoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\cleanup-storage.ps1" -IncludeDism
+echo.
+pause
+goto menu
+
+:usbwifi
+echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DryRun
+echo.
+echo   [1] Apply USB ^& Wi-Fi Low-Jitter Tuning (Auto-Backup, keeps current DNS)
+echo   [2] Apply USB ^& Wi-Fi Tuning + Fast Cloudflare/Google DNS (Auto-Backup)
+echo   [3] Reset Wi-Fi DNS back to Automatic (DHCP) only
+echo   [4] Back to main menu
+echo.
+set /p uchoice=Choose USB/Wi-Fi option (1-4): 
+if "%uchoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1"
+if "%uchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DnsMode CloudflareGoogle
+if "%uchoice%"=="3" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -SkipUsbPower -SkipNdisFilters -SkipWifiProps -DnsMode DHCP
+echo.
+pause
+goto menu
+
+:driverbackup
+echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\driver-backup.ps1" -Action List
+echo.
+echo   [1] Backup Core Drivers Offline + System Restore Point (requires Admin)
+echo   [2] Restore Latest Offline Driver Backup (requires Admin)
+echo   [3] Back to main menu
+echo.
+set /p dchoice=Choose driver backup option (1-3): 
+if "%dchoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\driver-backup.ps1" -Action Backup -CreateRestorePoint
+if "%dchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\driver-backup.ps1" -Action Restore
 echo.
 pause
 goto menu
