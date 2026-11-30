@@ -44,9 +44,11 @@
       "category": "Windows Privacy & Ads",
       "tier": "safe",
       "os": ["win11"],
+      "max_build": 26099,
       "needs_admin": false,
       "description": "Hides the Windows 11 Taskbar Widgets icon so MSN WebView2 stops hovering in the background.",
       "impact": "Reclaims taskbar space and idle RAM; easily re-enabled in Taskbar Settings.",
+      "learn_more": "Applies to Windows 11 21H2–23H2 (builds below 26100). On Windows 11 24H2+ (build 26100+), Microsoft's UCPD driver blocks script writes to TaskbarDa — remove the 'Windows Widgets (Web Experience Pack)' app or toggle Widgets off in Settings -> Personalization -> Taskbar.",
       "kind": "registry",
       "actions": [
         { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "TaskbarDa", "type": "DWord", "value": 0 }

@@ -14,7 +14,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$RepoRoot    = Split-Path -Parent $PSScriptRoot
+$RepoRoot           = Split-Path -Parent $PSScriptRoot
+$VersionFile        = Join-Path $RepoRoot 'VERSION'
+$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
 $BackupsDirs = @(
     (Join-Path $RepoRoot 'backups'),
     (Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') 'backups')
@@ -55,7 +57,7 @@ function Read-JsonArray {
 
 if ($ListBackups) {
     Write-Host "========================================================================" -ForegroundColor Cyan
-    Write-Host "  CleanYourPC v0.4.0 — Available Backups (Newest First)" -ForegroundColor Cyan
+    Write-Host ("  CleanYourPC v{0} — Available Backups (Newest First)" -f $CleanYourPCVersion) -ForegroundColor Cyan
     Write-Host "========================================================================" -ForegroundColor Cyan
     $dirs = Get-AllBackupFolders
     if ($dirs.Count -eq 0) {
@@ -130,9 +132,9 @@ function Write-RestoreLog {
 }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host ("  CleanYourPC v0.4.0 — Full Restore ({0} backup(s), Admin={1})" -f $targetDirs.Count, $isAdmin) -ForegroundColor Cyan
+Write-Host ("  CleanYourPC v{0} — Full Restore ({1} backup(s), Admin={2})" -f $CleanYourPCVersion, $targetDirs.Count, $isAdmin) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-RestoreLog ("=== CleanYourPC Restore v0.4.0 | Count={0} | Admin={1} ===" -f $targetDirs.Count, $isAdmin)
+Write-RestoreLog ("=== CleanYourPC Restore v{0} | Count={1} | Admin={2} ===" -f $CleanYourPCVersion, $targetDirs.Count, $isAdmin)
 
 foreach ($dir in $targetDirs) {
     $leaf = Split-Path -Leaf $dir

@@ -2,6 +2,13 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.5.1] — 2026-11-29
+
+### Fixed
+- **Windows 11 24H2+ `UCPD.sys` Protection on `TaskbarDa`:** Gated `tweak:disable-taskbar-widgets` to `"max_build": 26099` (with `min_build`/`max_build` support in `cleanyourpc.ps1` and schema validation in `cleanyourpc.py`) so Windows 11 24H2/25H2+ users don't hit an `unauthorized operation` error caused by Microsoft's UCPD driver.
+- **Banner Version Drift:** Added a single-source-of-truth root `VERSION` file read dynamically by `CleanYourPC.bat`, all `tools/*.ps1` scripts, and `tools/cleanyourpc.py`.
+- **Regression Coverage:** Added 4 new tests (now `31` total) enforcing single-source version sync across every script, UCPD build-gating on `TaskbarDa`, and `min_build`/`max_build` schema validation.
+
 ## [0.5.0] — 2026-11-29
 
 ### Added

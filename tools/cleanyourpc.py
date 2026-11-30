@@ -21,8 +21,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_DIR = REPO_ROOT / "catalog"
 EXAMPLES_DIR = REPO_ROOT / "examples"
-
-VERSION = "0.5.0"
+_VERSION_FILE = REPO_ROOT / "VERSION"
+VERSION = _VERSION_FILE.read_text(encoding="utf-8").strip() if _VERSION_FILE.is_file() else "0.5.1"
 
 VALID_ITEM_TYPES = {"appx", "service", "task", "startup"}
 VALID_PROFILE_TYPES = VALID_ITEM_TYPES | {"tweak"}
@@ -415,6 +415,9 @@ def validate_repo(catalog_dir: Path = CATALOG_DIR, examples_dir: Path = EXAMPLES
                     errors.append(f"tweaks.json ({tid}): missing '{req_field}'")
             if "learn_more" in tw and (not isinstance(tw["learn_more"], str) or not tw["learn_more"].strip()):
                 errors.append(f"tweaks.json ({tid}): 'learn_more' must be a non-empty string")
+            for bfield in ("min_build", "max_build"):
+                if bfield in tw and (not isinstance(tw[bfield], int) or isinstance(tw[bfield], bool) or tw[bfield] <= 0):
+                    errors.append(f"tweaks.json ({tid}): '{bfield}' must be a positive integer")
             if kind == "registry":
                 actions = tw.get("actions", [])
                 if not isinstance(actions, list) or not actions:

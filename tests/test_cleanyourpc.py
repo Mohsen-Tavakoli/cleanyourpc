@@ -25,6 +25,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_dual_flow_required_files_exist(self) -> None:
         required = [
+            "VERSION",
             "CleanYourPC.bat",
             "README.md",
             "CHANGELOG.md",
@@ -120,6 +121,22 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
         self.assertIn("tweak:unhide-cpu-boost-mode", ids)
         self.assertIn("tweak:enable-hags", ids)
         self.assertIn("tweak:disable-onedrive-sync-policy", ids)
+
+    def test_single_source_version_matches_across_repo(self) -> None:
+        version_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertRegex(version_text, r"^\d+\.\d+\.\d+$", f"Invalid VERSION format: {version_text}")
+        self.assertEqual(cleanyourpc.VERSION, version_text)
+        bat_text = (REPO_ROOT / "CleanYourPC.bat").read_text(encoding="utf-8")
+        self.assertIn("VERSION", bat_text, "CleanYourPC.bat must read from VERSION file")
+        for ps_file in sorted(TOOLS_DIR.glob("*.ps1")):
+            ps_text = ps_file.read_text(encoding="utf-8")
+            self.assertIn("'VERSION'", ps_text, f"{ps_file.name} must read from shared VERSION file")
+
+    def test_ucpd_protected_tweaks_are_build_gated(self) -> None:
+        tweaks = {t["id"]: t for t in cleanyourpc.load_tweaks_catalog()}
+        widgets = tweaks["tweak:disable-taskbar-widgets"]
+        self.assertIn("max_build", widgets, "TaskbarDa tweak must be build-gated for Win11 24H2+ UCPD")
+        self.assertLessEqual(widgets["max_build"], 26099)
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
@@ -250,6 +267,33 @@ class TestCleanYourPCNegativeValidation(unittest.TestCase):
             )
             errors = cleanyourpc.validate_repo(cat, ex)
             self.assertTrue(any("invalid service_action" in e for e in errors), f"Got: {errors}")
+
+    def test_validator_rejects_invalid_build_bounds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cat, ex = self._make_temp_repo(Path(td))
+            (cat / "tweaks.json").write_text(
+                json.dumps(
+                    {
+                        "tweaks": [
+                            {
+                                "id": "tweak:bad-build",
+                                "name": "Bad Build",
+                                "category": "Test",
+                                "tier": "safe",
+                                "os": ["win11"],
+                                "max_build": "26099",
+                                "kind": "registry",
+                                "description": "Desc",
+                                "impact": "None",
+                                "actions": [{"path": "HKCU:\\Test", "name": "Val", "type": "DWord", "value": 0}],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors = cleanyourpc.validate_repo(cat, ex)
+            self.assertTrue(any("'max_build' must be a positive integer" in e for e in errors), f"Got: {errors}")
 
 
 class TestCleanYourPCMatcherAndCLI(unittest.TestCase):

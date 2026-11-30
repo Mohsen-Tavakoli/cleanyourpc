@@ -209,6 +209,19 @@ class TestPowerShellEngine(unittest.TestCase):
         self.assertIn("User %TEMP%", res.stdout)
         self.assertIn("[DRY-RUN] Scan complete. Zero files were deleted.", res.stdout)
 
+    def test_powershell_banners_match_shared_version_file(self) -> None:
+        ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        expected = f"CleanYourPC v{ver}"
+        for args in (
+            ["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-HelpGuide"],
+            ["-File", str(TOOLS_DIR / "restore.ps1"), "-ListBackups"],
+            ["-File", str(TOOLS_DIR / "cpu-boost.ps1"), "-Mode", "Status"],
+            ["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"],
+        ):
+            res = run_ps(args)
+            self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")
+            self.assertIn(expected, res.stdout, f"Expected '{expected}' in output of {args}")
+
 
 if __name__ == "__main__":
     unittest.main()

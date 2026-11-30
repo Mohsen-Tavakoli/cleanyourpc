@@ -51,7 +51,8 @@ param(
     [string]$LogFile
 )
 
-$CleanYourPCVersion = '0.5.0'
+$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
+$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
 
 function Resolve-WritableDir {
     param([string]$PreferredPath, [string]$FallbackLeaf)
@@ -526,6 +527,8 @@ if (-not $SkipTweaks) {
         if ($Tier -eq 'Safe' -and $tw.tier -ne 'safe') { continue }
         if ($Tier -eq 'Optional' -and $tw.tier -ne 'optional') { continue }
         if ($tw.os -and ($tw.os -notcontains $osTag)) { continue }
+        if ($tw.PSObject.Properties['min_build'] -and $osBuild -gt 0 -and $osBuild -lt [int]$tw.min_build) { continue }
+        if ($tw.PSObject.Properties['max_build'] -and $osBuild -gt 0 -and $osBuild -gt [int]$tw.max_build) { continue }
 
         $twTarget = $tw.id -replace '^tweak:', ''
         if ($null -ne $profileTargets) {

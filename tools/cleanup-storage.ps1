@@ -18,6 +18,8 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
+$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
+$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
@@ -31,7 +33,7 @@ function Get-FolderSizeMB {
 }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  CleanYourPC v0.5.0 — Safe Opt-In Storage Cleanup" -ForegroundColor Cyan
+Write-Host ("  CleanYourPC v{0} — Safe Opt-In Storage Cleanup" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  Mode: {0} | Admin: {1} | IncludeDism: {2}" -f ($(if ($DryRun) { 'DRY-RUN (Preview Only)' } else { 'CLEANUP' }), $isAdmin, $IncludeDism)) -ForegroundColor DarkGray
 Write-Host "  Safety: NEVER touches Documents, Desktop, Downloads, Pictures, or OneDrive." -ForegroundColor DarkGray

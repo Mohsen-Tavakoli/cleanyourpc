@@ -22,7 +22,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$SubProcessor = '54533251-82be-4824-96c1-47b60b740d00'
+$VersionFile        = Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION'
+$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
+$SubProcessor       = '54533251-82be-4824-96c1-47b60b740d00'
 $BoostGuid    = 'be337238-0d82-4146-a960-4f3749d470c7'
 
 $modeMap = @{
@@ -68,7 +70,7 @@ function Format-ModeLabel {
 $current = Get-BoostIndices -PlanGuid $activeGuid
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  CleanYourPC v0.5.0 — Universal CPU Boost Mode (PERFBOOSTMODE)" -ForegroundColor Cyan
+Write-Host ("  CleanYourPC v{0} — Universal CPU Boost Mode (PERFBOOSTMODE)" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  Active Plan : {0} ({1})" -f $planName, $activeGuid) -ForegroundColor DarkGray
 Write-Host ("  Current AC  : {0}" -f (Format-ModeLabel $current.AC)) -ForegroundColor White

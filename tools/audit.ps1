@@ -14,10 +14,12 @@ param(
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot           = Split-Path -Parent $PSScriptRoot
+$VersionFile        = Join-Path $RepoRoot 'VERSION'
+$CleanYourPCVersion = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { '0.5.1' }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  CleanYourPC v0.4.0 — Read-Only PC Audit & Traps Report (100% Offline)" -ForegroundColor Cyan
+Write-Host ("  CleanYourPC v{0} — Read-Only PC Audit & Traps Report (100% Offline)" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 
 # --- 1. OS & Hardware Summary ---

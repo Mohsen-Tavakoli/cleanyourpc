@@ -1,12 +1,13 @@
 @echo off
 setlocal
-title CleanYourPC v0.5.0 - Offline Interactive Windows 10/11 Optimizer
+set /p CYP_VER=<"%~dp0VERSION"
+title CleanYourPC v%CYP_VER% - Offline Interactive Windows 10/11 Optimizer
 cd /d "%~dp0"
 
 :menu
 cls
 echo ========================================================================
-echo   CleanYourPC v0.5.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
+echo   CleanYourPC v%CYP_VER%  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
 echo   Every change is opt-in, backed up, and reversible. Use at own risk.
 echo ========================================================================
 echo.
