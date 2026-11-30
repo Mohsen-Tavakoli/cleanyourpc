@@ -2,6 +2,22 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.4.0] — 2026-11-29
+
+### Added
+- **Multi-Session Rollback & Hardened Logging (`tools/restore.ps1`, `tools/cleanyourpc.ps1`, `CleanYourPC.bat`):**
+  - Added `.\tools\restore.ps1 -RestoreAll` (reverts all sessions newest-to-oldest back to Day 0) + interactive restore submenu in `CleanYourPC.bat`.
+  - Full line-by-line sanitized logging inside `restore.ps1` (`logs/restore-*.log`), plus `$env:COMPUTERNAME` (`<PC>`) hostname scrubbing alongside `%USERPROFILE%` and `%USERNAME%`.
+  - Collision-safe backup/log paths (`-2`, `-3` if invoked twice in the same second) and automatic read-only USB fallback to `%LOCALAPPDATA%\CleanYourPC\`.
+- **Smarter Read-Only Hardware, Driver & Display Audits (`tools/audit.ps1`, snapshot `schema_version: 2`):**
+  - **BIOS Age Check** (>2 years old) and **GPU/iGPU Driver Age Check** (>18 months old, with *"Driver Only"* tip on hybrid-graphics laptops).
+  - **Display Refresh Rate Mismatch Check** (catches 120–240Hz monitors accidentally left at 60Hz).
+  - **Optional Read-Only NVIDIA Telemetry (`nvidia-smi`):** reports GPU temp, power draw/limit, and thermal throttling status with zero extra installs.
+  - Structured numeric `metrics` in snapshots (`ram_free_gb`, `c_free_gb`, `running_services`, `appx_count`, `startup_count`).
+- **Before vs. After Snapshot Comparator (`tools/cleanyourpc.py compare <before.json> <after.json>`):**
+  - Computes exact RAM, service, Appx, startup, C: space, and resolved-trap deltas — with `--markdown` (ready to paste into `examples/<model>/README.md`) and `--json` output!
+- **Expanded Regression Suite:** `25` automated cross-platform Python & Windows PowerShell tests.
+
 ## [0.3.0] — 2026-11-29
 
 ### Added

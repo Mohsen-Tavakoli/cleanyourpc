@@ -22,6 +22,12 @@ Restore the most recent backup automatically:
 .\tools\restore.ps1
 ```
 
+Or revert **all** CleanYourPC sessions (newest → oldest) back to Day 0:
+
+```powershell
+.\tools\restore.ps1 -RestoreAll
+```
+
 Or target a specific backup folder:
 
 ```powershell

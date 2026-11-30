@@ -364,6 +364,78 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             self.assertEqual(guide_res.returncode, 0, guide_res.stderr)
             self.assertIn("Offline Beginner's Guide", guide_res.stdout)
 
+    def test_compare_snapshots_unit_and_cli_markdown_json(self) -> None:
+        before = {
+            "schema_version": 2,
+            "metrics": {
+                "ram_free_gb": 3.1,
+                "c_free_gb": 249.3,
+                "running_services": 148,
+                "appx_count": 95,
+                "startup_count": 15,
+            },
+            "appx": ["Microsoft.BingNews", "Microsoft.WindowsStore"],
+            "services": [
+                {"name": "DiagTrack", "start_mode": "Auto", "state": "Running"},
+                {"name": "MapsBroker", "start_mode": "Auto", "state": "Running"},
+            ],
+            "tasks": [{"name": "Consolidator", "state": "Ready"}],
+            "startup": [{"name": "BingSvc"}],
+            "traps": ["AC PCIe ASPM enabled", "HDMI cap"],
+        }
+        after = {
+            "schema_version": 2,
+            "metrics": {
+                "ram_free_gb": 8.8,
+                "c_free_gb": 262.1,
+                "running_services": 120,
+                "appx_count": 56,
+                "startup_count": 13,
+            },
+            "appx": ["Microsoft.WindowsStore"],
+            "services": [
+                {"name": "DiagTrack", "start_mode": "Disabled", "state": "Stopped"},
+                {"name": "MapsBroker", "start_mode": "Manual", "state": "Stopped"},
+            ],
+            "tasks": [{"name": "Consolidator", "state": "Disabled"}],
+            "startup": [],
+            "traps": ["HDMI cap"],
+        }
+
+        diff = cleanyourpc.compare_snapshots(before, after)
+        self.assertEqual(diff["deltas"]["ram_free_gb"], 5.7)
+        self.assertEqual(diff["deltas"]["running_services"], -28)
+        self.assertEqual(diff["deltas"]["appx_count"], -39)
+        self.assertEqual(diff["removed_appx"], ["Microsoft.BingNews"])
+        self.assertEqual(diff["disabled_services"], ["DiagTrack"])
+        self.assertEqual(diff["manual_services"], ["MapsBroker"])
+        self.assertEqual(diff["disabled_tasks"], ["Consolidator"])
+        self.assertEqual(diff["removed_startup"], ["BingSvc"])
+        self.assertEqual(diff["resolved_traps"], ["AC PCIe ASPM enabled"])
+
+        with tempfile.TemporaryDirectory() as td:
+            bf = Path(td) / "before.json"
+            af = Path(td) / "after.json"
+            bf.write_text(json.dumps(before), encoding="utf-8")
+            af.write_text(json.dumps(after), encoding="utf-8")
+
+            md_res = subprocess.run(
+                [sys.executable, str(CLI_SCRIPT), "compare", str(bf), str(af), "--markdown"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(md_res.returncode, 0, md_res.stderr)
+            self.assertIn("| **Idle Free RAM** | `3.1 GB` | `8.8 GB` | **+5.7 GB** |", md_res.stdout)
+
+            js_res = subprocess.run(
+                [sys.executable, str(CLI_SCRIPT), "compare", str(bf), str(af), "--json"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(js_res.returncode, 0, js_res.stderr)
+            parsed = json.loads(js_res.stdout)
+            self.assertEqual(parsed["deltas"]["c_free_gb"], 12.8)
+
 
 if __name__ == "__main__":
     unittest.main()

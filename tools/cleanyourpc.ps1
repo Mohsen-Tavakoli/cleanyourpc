@@ -51,14 +51,42 @@ param(
     [string]$LogFile
 )
 
-$CleanYourPCVersion = '0.3.0'
+$CleanYourPCVersion = '0.4.0'
+
+function Resolve-WritableDir {
+    param([string]$PreferredPath, [string]$FallbackLeaf)
+    try {
+        New-Item -ItemType Directory -Path $PreferredPath -Force -ErrorAction Stop | Out-Null
+        $probe = Join-Path $PreferredPath (".write-test-{0}" -f $PID)
+        [System.IO.File]::WriteAllText($probe, '')
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+        return $PreferredPath
+    } catch {
+        $fallback = Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') $FallbackLeaf
+        New-Item -ItemType Directory -Path $fallback -Force -ErrorAction SilentlyContinue | Out-Null
+        Write-Host ("  [INFO] Folder '{0}' is read-only; using '{1}' instead." -f $PreferredPath, $fallback) -ForegroundColor DarkGray
+        return $fallback
+    }
+}
+
+function Get-UniquePath {
+    param([string]$BasePath, [string]$Extension = '')
+    $candidate = "$BasePath$Extension"
+    $n = 2
+    while (Test-Path $candidate) {
+        $candidate = "${BasePath}-${n}${Extension}"
+        $n++
+    }
+    return $candidate
+}
 
 function Write-SessionLog {
     param([string]$Message)
     if (-not $script:ActiveLogFile) { return }
     $safe = $Message
-    if ($env:USERPROFILE) { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
-    if ($env:USERNAME)    { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
+    if ($env:USERPROFILE)  { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
+    if ($env:USERNAME)     { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
+    if ($env:COMPUTERNAME) { $safe = $safe -ireplace [regex]::Escape($env:COMPUTERNAME), '<PC>' }
     $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe
     Add-Content -Path $script:ActiveLogFile -Value $line -Encoding utf8 -ErrorAction SilentlyContinue
 }
@@ -832,12 +860,11 @@ if (-not $ApplyProfile) {
     }
 }
 
-# Initialize default sanitized session log for real apply runs
+# Initialize default sanitized session log for real apply runs (collision-safe + read-only USB fallback)
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 if (-not $script:ActiveLogFile) {
-    $logsDir = Join-Path $RepoRoot 'logs'
-    New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
-    $script:ActiveLogFile = Join-Path $logsDir "cleanyourpc-$stamp.log"
+    $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -FallbackLeaf 'logs'
+    $script:ActiveLogFile = Get-UniquePath -BasePath (Join-Path $logsDir "cleanyourpc-$stamp") -Extension '.log'
     Write-SessionLog ("=== CleanYourPC v{0} | Mode={1} | OSBuild={2} | Admin={3} ===" -f $CleanYourPCVersion, $modeLabel, $osBuild, $isAdmin)
 }
 
@@ -846,7 +873,8 @@ if (-not $script:ActiveLogFile) {
 # ------------------------------------------------------------------------------
 Write-Host ""
 Write-Host "[STEP 1/2] Creating automatic backup BEFORE changing anything..." -ForegroundColor Cyan
-$backupDir = Join-Path (Join-Path $RepoRoot 'backups') "backup-$stamp"
+$backupsRoot = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'backups') -FallbackLeaf 'backups'
+$backupDir   = Get-UniquePath -BasePath (Join-Path $backupsRoot "backup-$stamp")
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 
 $svcBackup     = @()

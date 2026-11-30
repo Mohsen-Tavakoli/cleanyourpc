@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_DIR = REPO_ROOT / "catalog"
 EXAMPLES_DIR = REPO_ROOT / "examples"
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 VALID_ITEM_TYPES = {"appx", "service", "task", "startup"}
 VALID_PROFILE_TYPES = VALID_ITEM_TYPES | {"tweak"}
@@ -560,6 +560,144 @@ def print_item_info_card(item: dict[str, Any]) -> None:
     print("  +--------------------------------------------------------------------+\n")
 
 
+def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compare a before and after audit snapshot JSON and compute metric & inventory deltas."""
+    def _extract_metrics(snap: dict[str, Any]) -> dict[str, float | int | None]:
+        m = snap.get("metrics") or {}
+        running_svcs = m.get("running_services")
+        if running_svcs is None:
+            running_svcs = sum(
+                1 for s in snap.get("services", []) if str(s.get("state", "")).lower() == "running"
+            )
+        appx_cnt = m.get("appx_count")
+        if appx_cnt is None:
+            appx_cnt = len(snap.get("appx", []))
+        startup_cnt = m.get("startup_count")
+        if startup_cnt is None:
+            startup_cnt = len(snap.get("startup", []))
+        return {
+            "ram_free_gb": m.get("ram_free_gb"),
+            "c_free_gb": m.get("c_free_gb"),
+            "running_services": int(running_svcs),
+            "appx_count": int(appx_cnt),
+            "startup_count": int(startup_cnt),
+        }
+
+    bm = _extract_metrics(before)
+    am = _extract_metrics(after)
+
+    def _delta(b_val: float | int | None, a_val: float | int | None) -> float | int | None:
+        if b_val is None or a_val is None:
+            return None
+        diff = a_val - b_val
+        return round(diff, 2) if isinstance(diff, float) else diff
+
+    b_appx = set(str(x) for x in before.get("appx", []))
+    a_appx = set(str(x) for x in after.get("appx", []))
+    removed_appx = sorted(b_appx - a_appx)
+
+    b_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in before.get("services", []) if s.get("name")}
+    a_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in after.get("services", []) if s.get("name")}
+    disabled_services = sorted(
+        name for name, prev_mode in b_svcs.items()
+        if prev_mode != "disabled" and a_svcs.get(name) == "disabled"
+    )
+    manual_services = sorted(
+        name for name, prev_mode in b_svcs.items()
+        if prev_mode in {"auto", "automatic"} and a_svcs.get(name) == "manual"
+    )
+
+    b_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in before.get("tasks", []) if t.get("name")}
+    a_tasks = {str(t["name"]): str(t.get("state", "")).lower() for t in after.get("tasks", []) if t.get("name")}
+    disabled_tasks = sorted(
+        name for name, prev_state in b_tasks.items()
+        if prev_state != "disabled" and a_tasks.get(name) == "disabled"
+    )
+
+    b_startup = {str(r["name"]) for r in before.get("startup", []) if r.get("name")}
+    a_startup = {str(r["name"]) for r in after.get("startup", []) if r.get("name")}
+    removed_startup = sorted(b_startup - a_startup)
+
+    b_traps = set(str(t) for t in before.get("traps", []))
+    a_traps = set(str(t) for t in after.get("traps", []))
+    resolved_traps = sorted(b_traps - a_traps)
+
+    return {
+        "before_metrics": bm,
+        "after_metrics": am,
+        "deltas": {
+            "ram_free_gb": _delta(bm["ram_free_gb"], am["ram_free_gb"]),
+            "c_free_gb": _delta(bm["c_free_gb"], am["c_free_gb"]),
+            "running_services": _delta(bm["running_services"], am["running_services"]),
+            "appx_count": _delta(bm["appx_count"], am["appx_count"]),
+            "startup_count": _delta(bm["startup_count"], am["startup_count"]),
+        },
+        "removed_appx": removed_appx,
+        "disabled_services": disabled_services,
+        "manual_services": manual_services,
+        "disabled_tasks": disabled_tasks,
+        "removed_startup": removed_startup,
+        "resolved_traps": resolved_traps,
+        "remaining_traps": sorted(a_traps),
+    }
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    b_path = Path(args.before)
+    a_path = Path(args.after)
+    for p in (b_path, a_path):
+        if not p.is_file():
+            print(f"Snapshot file not found: {p}", file=sys.stderr)
+            return 2
+
+    before = json.loads(b_path.read_text(encoding="utf-8-sig"))
+    after = json.loads(a_path.read_text(encoding="utf-8-sig"))
+    diff = compare_snapshots(before, after)
+
+    if args.json:
+        print(json.dumps(diff, indent=2))
+        return 0
+
+    bm, am, d = diff["before_metrics"], diff["after_metrics"], diff["deltas"]
+
+    def _fmt_delta(val: float | int | None, unit: str = "") -> str:
+        if val is None:
+            return "—"
+        sign = "+" if val > 0 else ""
+        return f"{sign}{val}{unit}"
+
+    if args.markdown:
+        print("## Measured Before vs. After\n")
+        print("| Metric | Before | After | Delta |")
+        print("|---|---:|---:|---|")
+        if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
+            print(f"| **Idle Free RAM** | `{bm['ram_free_gb']} GB` | `{am['ram_free_gb']} GB` | **{_fmt_delta(d['ram_free_gb'], ' GB')}** |")
+        print(f"| **Running Services** | `{bm['running_services']}` | `{am['running_services']}` | **{_fmt_delta(d['running_services'])}** |")
+        print(f"| **Non-Framework Appx** | `{bm['appx_count']}` | `{am['appx_count']}` | **{_fmt_delta(d['appx_count'])}** |")
+        print(f"| **Startup Entries** | `{bm['startup_count']}` | `{am['startup_count']}` | **{_fmt_delta(d['startup_count'])}** |")
+        if bm["c_free_gb"] is not None and am["c_free_gb"] is not None:
+            print(f"| **C: Drive Free Space** | `{bm['c_free_gb']} GB` | `{am['c_free_gb']} GB` | **{_fmt_delta(d['c_free_gb'], ' GB')}** |")
+        return 0
+
+    print("=" * 72)
+    print(f"CleanYourPC v{VERSION} — Before vs. After Snapshot Comparison")
+    print("=" * 72)
+    if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
+        print(f"  Idle Free RAM     : {bm['ram_free_gb']} GB -> {am['ram_free_gb']} GB ({_fmt_delta(d['ram_free_gb'], ' GB')})")
+    print(f"  Running Services  : {bm['running_services']} -> {am['running_services']} ({_fmt_delta(d['running_services'])})")
+    print(f"  Store Apps (Appx) : {bm['appx_count']} -> {am['appx_count']} ({_fmt_delta(d['appx_count'])})")
+    print(f"  Startup Entries   : {bm['startup_count']} -> {am['startup_count']} ({_fmt_delta(d['startup_count'])})")
+    if bm["c_free_gb"] is not None and am["c_free_gb"] is not None:
+        print(f"  C: Free Space     : {bm['c_free_gb']} GB -> {am['c_free_gb']} GB ({_fmt_delta(d['c_free_gb'], ' GB')})")
+    print("-" * 72)
+    print(f"  Removed Appx      : {len(diff['removed_appx'])}")
+    print(f"  Disabled Services : {len(diff['disabled_services'])}  |  Set to Manual: {len(diff['manual_services'])}")
+    print(f"  Disabled Tasks    : {len(diff['disabled_tasks'])}")
+    print(f"  Removed Startup   : {len(diff['removed_startup'])}")
+    print(f"  Resolved Traps    : {len(diff['resolved_traps'])}")
+    return 0
+
+
 def cmd_guide(_args: argparse.Namespace) -> int:
     print_beginners_guide()
     return 0
@@ -675,6 +813,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_int.add_argument("--include-unknown", action="store_true", help="Also review uncataloged Store apps and startup items")
     p_int.add_argument("--out", help="Output path for generated debloat.txt profile")
     p_int.set_defaults(func=cmd_interactive)
+
+    p_cmp = sub.add_parser("compare", help="Compare before and after PC audit snapshots (text, --markdown, or --json).")
+    p_cmp.add_argument("before", help="Path to before snapshot JSON")
+    p_cmp.add_argument("after", help="Path to after snapshot JSON")
+    p_cmp.add_argument("--markdown", action="store_true", help="Print ready-to-paste Markdown table for examples/")
+    p_cmp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    p_cmp.set_defaults(func=cmd_compare)
 
     return parser
 

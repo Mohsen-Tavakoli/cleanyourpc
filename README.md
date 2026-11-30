@@ -192,6 +192,7 @@ See **[docs/RESTORE.md](docs/RESTORE.md)** for full recovery details.
 python3 tools/cleanyourpc.py validate
 python3 tools/cleanyourpc.py guide
 python3 tools/cleanyourpc.py match snapshots/snapshot-YYYYMMDD-HHMMSS.json --include-unknown
+python3 tools/cleanyourpc.py compare before.json after.json --markdown
 python3 -m unittest discover -s tests -v
 ```
 

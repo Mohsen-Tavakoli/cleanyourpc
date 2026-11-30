@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC Read-Only System Audit & Hidden Performance Traps Scanner (Windows 10 & 11).
+    CleanYourPC v0.4.0 — Read-Only System Audit & Hidden Performance Traps Scanner (Windows 10 & 11).
 .DESCRIPTION
     100% offline, zero external dependencies, makes ZERO modifications.
-    Inspects system specs, counts running services/Appx packages, detects common OEM/Windows
-    performance traps (AC PCIe ASPM power-saving, high AC Min CPU %, GameDVR, Bing Start Search,
-    high-res external display capped over HDMI), and optionally writes a sanitized JSON snapshot
-    for offline catalog matching (`tools/cleanyourpc.py match`).
+    Inspects system specs, BIOS & GPU driver age, display refresh rates, optional read-only
+    nvidia-smi telemetry, OEM power traps, GameDVR, Bing Start Search, HDMI caps, and classic
+    Win32 trialware. Optionally writes a sanitized JSON snapshot for `cleanyourpc.py match`
+    and `cleanyourpc.py compare`.
 #>
 param(
     [switch]$SaveSnapshot,
@@ -17,7 +17,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host "  CleanYourPC — Read-Only PC Audit & Hidden Traps Report (100% Offline)" -ForegroundColor Cyan
+Write-Host "  CleanYourPC v0.4.0 — Read-Only PC Audit & Traps Report (100% Offline)" -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 
 # --- 1. OS & Hardware Summary ---
@@ -26,6 +26,7 @@ $cs   = Get-CimInstance Win32_ComputerSystem
 $cpu  = Get-CimInstance Win32_Processor | Select-Object -First 1
 $bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
 $cDrv = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+$gpus = @(Get-CimInstance Win32_VideoController)
 
 $osCaption = if ($os) { $os.Caption.Trim() } else { "Windows" }
 $osBuild   = if ($os) { [int]$os.BuildNumber } else { 0 }
@@ -42,9 +43,49 @@ Write-Host "--- System Snapshot ---" -ForegroundColor Yellow
 Write-Host ("  OS       : {0} (Build {1}, tag={2})" -f $osCaption, $osBuild, $osTag)
 Write-Host ("  Hardware : {0} {1}" -f $vendor, $model)
 if ($cpu)  { Write-Host ("  CPU      : {0} ({1}C/{2}T)" -f $cpu.Name.Trim(), $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors) }
-if ($bios) { Write-Host ("  BIOS     : {0} ({1})" -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate) }
+if ($bios) {
+    $biosDateStr = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { 'unknown' }
+    Write-Host ("  BIOS     : {0} ({1})" -f $bios.SMBIOSBIOSVersion, $biosDateStr)
+}
 Write-Host ("  RAM      : {0} GB total | {1} GB free right now" -f $totalRam, $freeRam)
 Write-Host ("  C: Drive : {0} GB free / {1} GB total" -f $cFree, $cSize)
+
+$gpuRecords = @()
+foreach ($g in $gpus) {
+    $drvDateStr = if ($g.DriverDate) { $g.DriverDate.ToString('yyyy-MM-dd') } else { 'unknown' }
+    $curHz = if ($g.CurrentRefreshRate) { [int]$g.CurrentRefreshRate } else { 0 }
+    $maxHz = if ($g.MaxRefreshRate) { [int]$g.MaxRefreshRate } else { 0 }
+    $hzLabel = if ($curHz -gt 0 -and $maxHz -gt 0) { " | ${curHz}Hz (max ${maxHz}Hz)" } elseif ($curHz -gt 0) { " | ${curHz}Hz" } else { '' }
+    Write-Host ("  GPU      : {0} | Driver {1} ({2}){3}" -f $g.Name, $g.DriverVersion, $drvDateStr, $hzLabel)
+    $gpuRecords += [ordered]@{
+        name           = $g.Name
+        driver_version = $g.DriverVersion
+        driver_date    = $drvDateStr
+        current_hz     = $curHz
+        max_hz         = $maxHz
+    }
+}
+
+# Optional read-only NVIDIA telemetry (nvidia-smi ships with NVIDIA drivers — zero install)
+$nvTelemetry = $null
+$nvSmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+if ($nvSmi) {
+    $nvLine = (& $nvSmi.Source --query-gpu=name,temperature.gpu,power.draw,power.limit,clocks_throttle_reasons.sw_thermal_slowdown --format=csv,noheader,nounits 2>$null) | Select-Object -First 1
+    if ($nvLine) {
+        $parts = @($nvLine -split ',\s*')
+        if ($parts.Count -ge 5) {
+            $nvTelemetry = [ordered]@{
+                name            = $parts[0]
+                temp_c          = $parts[1]
+                power_draw_w    = $parts[2]
+                power_limit_w   = $parts[3]
+                thermal_throttl = $parts[4]
+            }
+            $pwrLabel = if ($parts[3] -and $parts[3] -notmatch 'N/A') { "{0}W / {1}W" -f $parts[2], $parts[3] } else { "{0}W" -f $parts[2] }
+            Write-Host ("  NVIDIA   : {0} | Temp: {1} C | Power: {2} | Thermal Throttle: {3}" -f $parts[0], $parts[1], $pwrLabel, $parts[4]) -ForegroundColor DarkGray
+        }
+    }
+}
 
 # --- 2. Inventory Counts ---
 $appxAll = @(Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' })
@@ -60,6 +101,7 @@ if ($servicesAll.Count -eq 0) {
     })
 }
 $runningSvcCount = @($servicesAll | Where-Object { $_.State -eq 'Running' }).Count
+
 $telemetryTaskNames = @(
     'Microsoft Compatibility Appraiser',
     'ProgramDataUpdater',
@@ -99,6 +141,7 @@ Write-Host ("  Counts   : {0} running services | {1} non-framework Store apps | 
 Write-Host ""
 Write-Host "--- Hidden Performance Traps Check (Read-Only) ---" -ForegroundColor Yellow
 $traps = @()
+$now = Get-Date
 
 # 3a. Power Plan: AC PCIe ASPM & AC Min Processor State
 $activeLine = powercfg /getactivescheme 2>$null
@@ -124,19 +167,34 @@ if ($activeLine -match '([0-9a-fA-F-]{36})') {
     }
 }
 
-# 3b. GameDVR background capture
+# 3b. BIOS Age Check (> 2 years old)
+if ($bios -and $bios.ReleaseDate -and ($bios.ReleaseDate -lt $now.AddYears(-2))) {
+    $traps += ("BIOS version {0} is from {1} (>2 years old). Check your PC/motherboard vendor's official support page for newer firmware stability and security updates." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
+}
+
+# 3c. GPU Driver Age (> 18 months) & Refresh Rate Mismatch Check
+$isHybridGpu = ($gpus.Count -ge 2)
+foreach ($g in $gpus) {
+    if ($g.DriverDate -and ($g.DriverDate -lt $now.AddMonths(-18))) {
+        $extraTip = if ($isHybridGpu -and ($g.Name -match 'Radeon|Intel')) { " (Tip: select 'Driver Only' for a secondary iGPU to avoid extra overlay bloat.)" } else { "" }
+        $traps += ("GPU driver for '{0}' is from {1} (>18 months old).{2}" -f $g.Name, $g.DriverDate.ToString('yyyy-MM-dd'), $extraTip)
+    }
+    if ($g.CurrentRefreshRate -and $g.MaxRefreshRate -and ([int]$g.MaxRefreshRate -gt [int]$g.CurrentRefreshRate) -and ([int]$g.CurrentRefreshRate -le 60)) {
+        $traps += ("Display on '{0}' is running at {1}Hz, below its reported {2}Hz max. Check Settings -> System -> Display -> Advanced display." -f $g.Name, $g.CurrentRefreshRate, $g.MaxRefreshRate)
+    }
+}
+
+# 3d. GameDVR & Bing Search
 $gdvr = (Get-ItemProperty 'HKCU:\System\GameConfigStore' -Name GameDVR_Enabled).GameDVR_Enabled
 if ($gdvr -eq 1) {
     $traps += "Xbox GameDVR background capture is ON (GameDVR_Enabled=1). Disabling it avoids unnecessary GPU encoder overhead in games."
 }
-
-# 3c. Bing web search in Start Menu
 $bingSearch = (Get-ItemProperty 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name DisableSearchBoxSuggestions).DisableSearchBoxSuggestions
 if ($bingSearch -ne 1) {
     $traps += "Start Menu Bing web search suggestions are enabled. Turning them off makes Start Menu search instant and private."
 }
 
-# 3d. External high-res display over HDMI check
+# 3e. External high-res display over HDMI check
 $monitors = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorConnectionParams)
 foreach ($m in $monitors) {
     if ($m.VideoOutputTechnology -eq 5) {
@@ -145,7 +203,7 @@ foreach ($m in $monitors) {
     }
 }
 
-# 3e. Read-Only Classic Win32 OEM Trialware Check
+# 3f. Read-Only Classic Win32 OEM Trialware Check
 $win32Trialware = @()
 $trialPatterns = @('*McAfee*', '*ExpressVPN*', '*WildTangent*', '*CyberLink*', '*Dropbox Promotion*', '*Booking.com*')
 $uninstallPaths = @(
@@ -171,7 +229,7 @@ foreach ($wt in $win32Trialware) {
 }
 
 if ($traps.Count -eq 0) {
-    Write-Host "  [OK] No common OEM power/capture/display traps detected!" -ForegroundColor Green
+    Write-Host "  [OK] No common OEM power/driver/capture/display traps detected!" -ForegroundColor Green
 } else {
     foreach ($t in $traps) {
         Write-Host ("  [TIP] {0}" -f $t) -ForegroundColor Yellow
@@ -182,7 +240,15 @@ if ($traps.Count -eq 0) {
 if ($SaveSnapshot -or $OutFile) {
     if (-not $OutFile) {
         $snapDir = Join-Path $RepoRoot 'snapshots'
-        New-Item -ItemType Directory -Path $snapDir -Force | Out-Null
+        try {
+            New-Item -ItemType Directory -Path $snapDir -Force -ErrorAction Stop | Out-Null
+            $probe = Join-Path $snapDir ".write-test-$PID"
+            [System.IO.File]::WriteAllText($probe, '')
+            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+        } catch {
+            $snapDir = Join-Path (Join-Path $env:LOCALAPPDATA 'CleanYourPC') 'snapshots'
+            New-Item -ItemType Directory -Path $snapDir -Force | Out-Null
+        }
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $OutFile = Join-Path $snapDir "snapshot-$stamp.json"
     } else {
@@ -191,20 +257,31 @@ if ($SaveSnapshot -or $OutFile) {
     }
 
     $snapshot = [ordered]@{
-        schema_version = 1
-        captured_at    = (Get-Date -Format 'o')
-        os             = [ordered]@{
+        schema_version  = 2
+        captured_at     = (Get-Date -Format 'o')
+        os              = [ordered]@{
             caption = $osCaption
             build   = $osBuild
             tag     = $osTag
         }
-        hardware       = [ordered]@{
+        hardware        = [ordered]@{
             vendor = $vendor
             model  = $model
             ram_gb = $totalRam
+            gpus   = @($gpuRecords)
         }
-        appx           = @($appxAll | ForEach-Object { $_.Name } | Sort-Object -Unique)
-        services       = @($servicesAll | ForEach-Object {
+        metrics         = [ordered]@{
+            ram_total_gb     = $totalRam
+            ram_free_gb      = $freeRam
+            c_free_gb        = $cFree
+            c_total_gb       = $cSize
+            running_services = $runningSvcCount
+            appx_count       = $appxAll.Count
+            startup_count    = $startupEntries.Count
+        }
+        nvidia_smi      = $nvTelemetry
+        appx            = @($appxAll | ForEach-Object { $_.Name } | Sort-Object -Unique)
+        services        = @($servicesAll | ForEach-Object {
             [ordered]@{
                 name         = $_.Name
                 display_name = $_.DisplayName
@@ -212,7 +289,7 @@ if ($SaveSnapshot -or $OutFile) {
                 state        = $_.State
             }
         } | Sort-Object { $_.name })
-        tasks          = @($tasksAll | ForEach-Object {
+        tasks           = @($tasksAll | ForEach-Object {
             [ordered]@{
                 name  = $_.TaskName
                 path  = $_.TaskPath
@@ -229,7 +306,7 @@ if ($SaveSnapshot -or $OutFile) {
         traps           = @($traps)
     }
 
-    $json = $snapshot | ConvertTo-Json -Depth 5
+    $json = $snapshot | ConvertTo-Json -Depth 6
     [System.IO.File]::WriteAllText($OutFile, $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ""
     Write-Host ("  [SAVED] Sanitized offline snapshot written to: {0}" -f $OutFile) -ForegroundColor Green

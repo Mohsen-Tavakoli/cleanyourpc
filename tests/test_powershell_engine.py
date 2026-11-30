@@ -177,11 +177,21 @@ class TestPowerShellEngine(unittest.TestCase):
             user = os.environ.get("USERNAME", "")
             if user and len(user) >= 3:
                 self.assertNotIn(user.lower(), content.lower(), "Session log must scrub USERNAME")
+            host = os.environ.get("COMPUTERNAME", "")
+            if host and len(host) >= 3:
+                self.assertNotIn(host.lower(), content.lower(), "Session log must scrub COMPUTERNAME")
 
     def test_restore_list_backups_exits_cleanly(self) -> None:
         res = run_ps(["-File", str(TOOLS_DIR / "restore.ps1"), "-ListBackups"])
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("Available Backups", res.stdout)
+
+    def test_restore_all_handles_no_backups_cleanly(self) -> None:
+        backups_dir = REPO_ROOT / "backups"
+        if not backups_dir.is_dir() or not list(backups_dir.glob("backup-*")):
+            res = run_ps(["-File", str(TOOLS_DIR / "restore.ps1"), "-RestoreAll"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("No CleanYourPC backups found", res.stdout)
 
 
 if __name__ == "__main__":

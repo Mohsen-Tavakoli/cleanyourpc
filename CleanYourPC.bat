@@ -1,12 +1,12 @@
 @echo off
 setlocal
-title CleanYourPC v0.3.0 - Offline Interactive Windows 10/11 Optimizer
+title CleanYourPC v0.4.0 - Offline Interactive Windows 10/11 Optimizer
 cd /d "%~dp0"
 
 :menu
 cls
 echo ========================================================================
-echo   CleanYourPC v0.3.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
+echo   CleanYourPC v0.4.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
 echo   Every change is opt-in, backed up, and reversible. Use at own risk.
 echo ========================================================================
 echo.
@@ -68,7 +68,15 @@ goto menu
 
 :restore
 echo.
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\restore.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\restore.ps1" -ListBackups
+echo.
+echo   [1] Restore LATEST backup only
+echo   [2] Restore ALL backups (full rollback to Day 0)
+echo   [3] Back to main menu
+echo.
+set /p rchoice=Choose restore option (1-3): 
+if "%rchoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\restore.ps1"
+if "%rchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\restore.ps1" -RestoreAll
 echo.
 pause
 goto menu
