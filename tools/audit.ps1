@@ -236,7 +236,10 @@ foreach ($d in $pnpDrivers) {
     $maxAgeCutoff = if ($role -eq 'GPU') { $now.AddMonths(-18) } else { $now.AddYears(-2) }
     $status = 'OK'
     $guidance = ''
-    if ($dtObj -and $dtObj -lt $maxAgeCutoff) {
+    if ($dtStr -in @('2006-06-20', '2006-06-21') -and $d.DriverVersion -like '10.0.*') {
+        # Microsoft intentionally timestamps built-in Windows inbox drivers as 2006-06-21 so OEM drivers rank higher.
+        $status = 'Inbox (Windows)'
+    } elseif ($dtObj -and $dtObj -lt $maxAgeCutoff) {
         $status = if ($role -eq 'GPU') { 'AGING (>18m)' } else { 'AGING (>2y)' }
     }
 
@@ -266,7 +269,7 @@ if ($driverRecords.Count -eq 0) {
     Write-Host "  No matching signed hardware drivers reported." -ForegroundColor DarkGray
 } else {
     foreach ($dr in $driverRecords) {
-        $color = if ($dr.status -ne 'OK') { 'Yellow' } else { 'Gray' }
+        $color = if ($dr.status -like 'AGING*') { 'Yellow' } elseif ($dr.status -like 'Inbox*') { 'DarkGray' } else { 'Gray' }
         Write-Host ("  [{0,-9}] {1} | v{2} ({3}) | {4}" -f $dr.role, $dr.device, $dr.driver_version, $dr.driver_date, $dr.status) -ForegroundColor $color
         if ($dr.guidance) {
             Write-Host ("              Note: {0}" -f $dr.guidance) -ForegroundColor DarkCyan
