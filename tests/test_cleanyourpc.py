@@ -344,18 +344,25 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             self.assertIn("Microsoft.BingNews", targets)
             self.assertIn("SomeRandomOEM.PromoWidget", targets)
 
-            # Simulate interactive 1-by-1: disable 1st item, keep 2nd, quit
+            # Simulate interactive 1-by-1: press [I]nfo and [H]elp on 1st item, disable 1st, keep 2nd, quit
             int_res = subprocess.run(
                 [sys.executable, str(CLI_SCRIPT), "interactive", str(snap_file), "--out", str(plan_file)],
-                input="d\nk\nq\n",
+                input="i\nh\nd\nk\nq\n",
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(int_res.returncode, 0, int_res.stderr)
+            self.assertIn("OFFLINE INFO CARD", int_res.stdout)
+            self.assertIn("How to undo", int_res.stdout)
+            self.assertIn("Offline Beginner's Guide", int_res.stdout)
             self.assertTrue(plan_file.is_file(), "Expected interactive mode to export plan file")
             plan_text = plan_file.read_text(encoding="utf-8")
             disabled, _ = cleanyourpc.parse_debloat_list(plan_text)
             self.assertEqual(len(disabled), 1)
+
+            guide_res = subprocess.run([sys.executable, str(CLI_SCRIPT), "guide"], capture_output=True, text=True)
+            self.assertEqual(guide_res.returncode, 0, guide_res.stderr)
+            self.assertIn("Offline Beginner's Guide", guide_res.stdout)
 
 
 if __name__ == "__main__":

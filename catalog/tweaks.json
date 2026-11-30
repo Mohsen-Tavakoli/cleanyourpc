@@ -61,6 +61,7 @@
       "needs_admin": false,
       "description": "Turns off passive background video capture in games while enabling Windows Game Mode.",
       "impact": "Reduces GPU encoder overhead and micro-stutter; keep off unless you use Win+G clip recording.",
+      "learn_more": "Does NOT affect OBS, NVIDIA ShadowPlay/App, AMD ReLive, or taking regular screenshots (Win+Shift+S). Only turns off Xbox's passive background clip buffer.",
       "kind": "registry",
       "actions": [
         { "path": "HKCU:\\System\\GameConfigStore", "name": "GameDVR_Enabled", "type": "DWord", "value": 0 },
@@ -123,6 +124,7 @@
       "needs_admin": true,
       "description": "Sets PCIe Link State Power Management to Off while plugged in (leaves battery/DC settings untouched).",
       "impact": "Eliminates unnecessary PCIe wake latency on GPU and NVMe SSDs while plugged into wall power.",
+      "learn_more": "Only changes plugged-in (AC) wall-power behavior — your laptop battery life when unplugged is completely untouched.",
       "kind": "power_ac",
       "subgroup": "SUB_PCIEXPRESS",
       "setting": "ASPM",
@@ -138,6 +140,7 @@
       "needs_admin": true,
       "description": "Lowers plugged-in Minimum Processor State to 5% (some OEM plans lock it at 80%+, causing idle heat/fan noise).",
       "impact": "Cooler, quieter idle with zero loss in peak boost performance (Max CPU stays 100%).",
+      "learn_more": "Think of Minimum Processor State like a car idling at a red light: 80% forces your CPU to rev high even while reading a webpage. 5% lets it idle cool and quiet, and it still hits 100% instantly when needed.",
       "kind": "power_ac",
       "subgroup": "SUB_PROCESSOR",
       "setting": "PROCTHROTTLEMIN",
@@ -181,6 +184,7 @@
       "needs_admin": true,
       "description": "Stops Windows from logging and uploading your app/document activity history to Microsoft.",
       "impact": "None for local usage; disables cross-device Timeline/Activity upload.",
+      "learn_more": "Does NOT delete your browser history, recent Word/Excel files, or File Explorer Quick Access. It only stops Windows from syncing your activity log to Microsoft servers.",
       "kind": "registry",
       "actions": [
         { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System", "name": "EnableActivityFeed", "type": "DWord", "value": 0 },

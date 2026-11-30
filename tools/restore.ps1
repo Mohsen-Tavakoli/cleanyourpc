@@ -1,18 +1,44 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC — 1-Command Full Rollback Script.
+    CleanYourPC — 1-Command Full Rollback & Backup Inspector.
 .DESCRIPTION
-    Restores Windows Services, Scheduled Tasks, Startup Run entries, Registry tweaks,
-    AC Power Plan settings, and attempts to re-register removed Store Appx packages
-    from a timestamped CleanYourPC backup folder.
+    Lists available timestamped backups (`-ListBackups`) or restores Windows Services,
+    Scheduled Tasks, Startup Run entries, Registry tweaks, AC Power Plan settings, and
+    Store Appx packages from a CleanYourPC backup folder, writing a sanitized restore log.
 #>
 param(
-    [string]$BackupDir
+    [string]$BackupDir,
+    [switch]$ListBackups,
+    [string]$LogFile
 )
 
 $ErrorActionPreference = 'Continue'
 $RepoRoot    = Split-Path -Parent $PSScriptRoot
 $BackupsRoot = Join-Path $RepoRoot 'backups'
+
+if ($ListBackups) {
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host "  CleanYourPC — Available Backups (Newest First)" -ForegroundColor Cyan
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    $dirs = @(Get-ChildItem -Path $BackupsRoot -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+    if ($dirs.Count -eq 0) {
+        Write-Host "  No backups found under $BackupsRoot yet." -ForegroundColor DarkGray
+        exit 0
+    }
+    foreach ($d in $dirs) {
+        $mf = Join-Path $d.FullName 'manifest.json'
+        if (Test-Path $mf) {
+            $m = Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json
+            Write-Host ("  - {0}  |  Created: {1}  |  Items: {2}  |  Admin: {3}" -f $d.Name, $m.created_at, $m.count, $m.is_admin) -ForegroundColor White
+            foreach ($it in @($m.items)) {
+                Write-Host ("      * {0}" -f $it) -ForegroundColor DarkGray
+            }
+        } else {
+            Write-Host ("  - {0}  (no manifest.json)" -f $d.Name) -ForegroundColor Yellow
+        }
+    }
+    exit 0
+}
 
 if (-not $BackupDir) {
     $latest = Get-ChildItem -Path $BackupsRoot -Directory -Filter 'backup-*' -ErrorAction SilentlyContinue |
@@ -33,10 +59,28 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
 
+if (-not $LogFile) {
+    $logsDir = Join-Path $RepoRoot 'logs'
+    New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
+    $LogFile = Join-Path $logsDir ("restore-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+} else {
+    $lp = Split-Path -Parent $LogFile
+    if ($lp) { New-Item -ItemType Directory -Path $lp -Force | Out-Null }
+}
+
+function Write-RestoreLog {
+    param([string]$Message)
+    $safe = $Message
+    if ($env:USERPROFILE) { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
+    if ($env:USERNAME)    { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
+    Add-Content -Path $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe) -Encoding utf8 -ErrorAction SilentlyContinue
+}
+
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host "  CleanYourPC — Full Restore From Backup" -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  Backup: {0} (Admin={1})" -f $BackupDir, $isAdmin) -ForegroundColor DarkGray
+Write-RestoreLog ("=== CleanYourPC Restore | Backup={0} | Admin={1} ===" -f (Split-Path -Leaf $BackupDir), $isAdmin)
 
 function Read-JsonArray {
     param([string]$FilePath)
@@ -155,5 +199,7 @@ foreach ($a in (Read-JsonArray (Join-Path $BackupDir 'appx.json'))) {
     }
 }
 
+Write-RestoreLog "=== Restore complete ==="
 Write-Host ""
 Write-Host "Restore complete! Reboot if any Windows Services or Explorer tweaks were restored." -ForegroundColor Green
+Write-Host ("Restore log (sanitized): {0}" -f $LogFile) -ForegroundColor DarkGray

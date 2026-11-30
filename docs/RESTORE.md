@@ -8,7 +8,13 @@ Every time you apply changes with `CleanYourPC.bat` or `tools/cleanyourpc.ps1`, 
 2. Choose **`[4] Restore From Backup`**.
 3. Reboot if any Windows Services were restored.
 
-## Option 2: PowerShell Command
+## Option 2: PowerShell Command (Humans & AI Agents)
+
+List all available backups and see exactly what each one changed:
+
+```powershell
+.\tools\restore.ps1 -ListBackups
+```
 
 Restore the most recent backup automatically:
 
@@ -21,6 +27,8 @@ Or target a specific backup folder:
 ```powershell
 .\tools\restore.ps1 -BackupDir ".\backups\backup-20261129-203000"
 ```
+
+Every apply and restore run also writes a sanitized debug log under `logs/` (with `%USERPROFILE%` and `%USERNAME%` automatically scrubbed) so you can safely share it if you need troubleshooting help.
 
 ## What Gets Restored Automatically
 

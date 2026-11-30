@@ -1,104 +1,210 @@
+<div align="center">
+
 # CleanYourPC
 
-**Reversible, guardrail-enforced Windows 10 & 11 cleaner and tuner — works both as an AI-agentic workflow (online) and a 100% offline USB-stick interactive tool, across any PC brand (Dell, Lenovo, ASUS, Acer, HP, MSI, Samsung, Surface, or custom desktops).**
+**Your Windows PC, minus the bloat, telemetry, and hidden OEM traps.**
+*100% offline-ready or AI-agent guided · Windows 10 & 11 · Any PC brand · Every change opt-in and 1-click reversible.*
 
-Inspired by Gathin's [CleanYourTV](https://github.com/Gathin23/cleanyourtv), CleanYourPC brings the same **audit-first, explain-everything, never-brick-hardware, 1-click-rollback** philosophy to Windows PCs — unlocking idle RAM, cutting background CPU/disk spikes, and surfacing hidden OEM traps without ever nuking someone's computer.
+[![CI](https://github.com/Mohsen-Tavakoli/cleanyourpc/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohsen-Tavakoli/cleanyourpc/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Mohsen-Tavakoli/cleanyourpc?style=flat&color=2ea44f&labelColor=15181e)](https://github.com/Mohsen-Tavakoli/cleanyourpc/releases)
+[![Windows](https://img.shields.io/badge/Windows-10%20%26%2011-0078d4?style=flat&labelColor=15181e)](#start-here)
+[![Offline Ready](https://img.shields.io/badge/Offline-100%25%20USB%20Ready-6e40c9?style=flat&labelColor=15181e)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/License-MIT-f5b041?style=flat&labelColor=15181e)](LICENSE)
+
+</div>
 
 ---
 
-## Two Ways to Use CleanYourPC
+## Start here
 
-### 1. Online AI-Agent Flow (Antigravity, Claude Code, Codex, Cursor)
-Clone the repo and open it with your AI coding assistant (or paste **[PROMPT.md](PROMPT.md)** directly — **[AGENTS.md](AGENTS.md)** auto-loads in supported tools):
-- Audits your PC read-only (`.\tools\audit.ps1 -SaveSnapshot`) and runs Deep Discovery (`-IncludeUnknown`).
-- Uses internet access to research any **uncataloged** OEM apps/services on your exact PC, check whether your BIOS/drivers are years out of date, and verify external monitor refresh-rate caps.
-- Explains every Safe & Optional choice in plain English, writes your approved plan to `my-pc.plan.txt`, and executes through our guardrailed engine (`.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile`) — with automatic backup + `protected.json` safety checks!
+| You have | Go to |
+|---|---|
+| **A Windows 10/11 PC + an AI coding assistant** *(Antigravity, Claude Code, Codex, Cursor)* | [Online AI-Agent Flow](#option-a-online-ai-agent-flow): clone & paste [`PROMPT.md`](PROMPT.md) — your assistant audits, researches unknown OEM apps/BIOS/drivers, and applies only what you approve. |
+| **A Windows 10/11 PC, no AI or no internet** *(e.g. handing a USB stick to a friend)* | [Offline USB-Stick Flow](#option-b-100-offline-usb-stick-flow): copy the folder, double-click [`CleanYourPC.bat`](CleanYourPC.bat), and review items 1-by-1 with built-in `[I]nfo` cards. |
+| **Want to preview safely first** | Run `.\tools\cleanyourpc.ps1 -DryRun` or pick `[1]` in `CleanYourPC.bat` — changes **nothing**. |
+| **Want to see what it looks like first** | [What it looks like](#what-it-looks-like): real terminal demos of the Offline Info Card, Beginner's Guide, and Audit report. |
 
-### 2. 100% Offline USB-Stick Flow (Zero Internet, Zero AI Needed)
-Copy the `cleanyourpc` folder onto a USB drive and double-click **[CleanYourPC.bat](CleanYourPC.bat)** (or right-click → **Run as administrator** for Windows Services, System Tasks, and Power/HKLM tweaks):
+[How it works](#how-it-works) · [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) · [Safety guardrails](#safety-guardrails) · [Tested PCs](#tested-pcs) · [Restoring](#restoring-your-pc) · [FAQ](#questions-people-ask) · [Acknowledgments](#acknowledgments--inspiration) · [Disclaimer](#disclaimer--safety-notice)
+
+---
+
+## How it works
+
+Windows 10 and 11 ship with preinstalled Store apps, background telemetry tasks (like `CompatTelRunner.exe`), OEM promo services, and hidden power-plan traps. CleanYourPC inspects **only what is actually installed on your PC** and walks you through it cleanly:
+
+| Step | What happens |
+|---|---|
+| **1. Audit** | Scans your live PC read-only (Appx apps, services, scheduled tasks, startup entries, OEM AC power settings, HDMI refresh caps, and classic Win32 trialware). |
+| **2. Review 1-by-1** | Shows every detected item in plain English (`Safe` first, then `Optional`). Press **`[I]`** on any item for an offline Info Card explaining what it is, whether it affects Wi-Fi/USB/apps, and how to undo it. |
+| **3. Back up** | Saves your exact pre-change services, scheduled tasks, startup keys, registry values, and AC power settings to `backups/backup-<timestamp>/` (plus an optional Windows System Restore Point). |
+| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `90` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
+
+**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 90 hard-blocked guardrails, and a 1-command restore if you change your mind.**
+
+---
+
+## Quick start
+
+### Option A: Online AI-Agent Flow
+Works with **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, or **Cursor** (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md` auto-load when you open the repo):
+
+1. Clone the repo: `git clone https://github.com/Mohsen-Tavakoli/cleanyourpc`
+2. Open the folder in your AI assistant (or paste [`PROMPT.md`](PROMPT.md)).
+3. The assistant runs read-only `audit.ps1` + Deep Discovery (`-IncludeUnknown`), researches any uncataloged OEM software or outdated BIOS/drivers online, explains your choices, writes your approved plan to `my-pc.plan.txt`, and executes through our guardrailed engine:
+   ```powershell
+   .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+   ```
+
+### Option B: 100% Offline USB-Stick Flow (Zero Internet, Zero Installs)
+Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB drive and double-click **[`CleanYourPC.bat`](CleanYourPC.bat)** (or right-click → **Run as administrator** for Windows Services, System Tasks, and Power/HKLM tweaks):
+
 - **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing**.
-- **`[2]` Interactive 1-by-1 Clean & Tune** — review detected bloat, telemetry tasks, `Automatic → Manual` service optimizations, and universal Windows tweaks 1-by-1 (`[D]isable / [K]eep / [A]ll Safe / [S]kip / [Q]uit`) → automatic JSON backup + optional Windows System Restore Point → apply.
-- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps and Startup entries on *any* PC brand (still shielding all `90` hard-protected OS/AV/hardware rules).
-- **`[4]` Read-Only PC Audit & Hidden Traps Report** — checks OEM AC PCIe ASPM, locked AC Min CPU %, GameDVR, Bing Search, HDMI refresh caps, and classic Win32 trialware.
-- **`[5]` Restore From Backup** — 1-click full rollback via **[restore.ps1](tools/restore.ps1)**.
+- **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
+- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `90` protected rules).
+- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot.
+- **`[5]` Restore From Backup** — 1-click full rollback.
+- **`[H]` Beginner's Guide & Plain-English Glossary** — 1-screen offline explainer before you start.
 
 ---
 
-## Why CleanYourPC?
+## What it looks like
 
-| Feature | CleanYourPC | Typical Online Debloaters |
-|---|---|---|
-| **Online AI-agentic *and* 100% offline USB-ready** | Yes — `PROMPT.md`/`AGENTS.md` + offline `CleanYourPC.bat` | Usually one or the other (or `irm \| iex` only) |
-| **Brand-agnostic + Deep Discovery** | Modular OEM catalogs (`catalog/oems/`) + `-IncludeUnknown` | Static lists that miss new OEM preloads |
-| **Every change user-selected & reversible** | 1-by-1 opt-in, auto JSON backup, optional System Restore Point, 1-click `restore.ps1` | Batch presets with partial undo |
-| **Hard-blocked safety guardrails (`90` rules)** | Physically refuses to touch OS core, AV, GameInput controllers, or multi-OEM fan/Fn/audio drivers | Easy to break gamepads or laptop hotkeys |
-| **Hidden OEM traps & Win32 trialware audit** | Flags AC PCIe ASPM, locked AC Min CPU, HDMI caps, and classic `.exe`/`.msi` trialware | Rarely checked |
+### Press `[I]` on any item for a plain-English Offline Info Card
+```text
+[1/10] Downloaded Maps Manager (Set to Manual)
+  Type     : SERVICE  |  Target: MapsBroker
+  Category : Background Service Optimization  |  Tier: SAFE
+  What     : Runs automatically at boot for offline Windows Maps even if you never use Maps.
+  Impact   : Switched from Automatic to Manual (starts on demand if an app ever needs it). Fully reversible.
+  Action? [D]o (Set Manual) / [K]eep (Enter) / [I]nfo / [A]ll Safe / [S]kip cat / [H]elp / [Q]uit: i
 
----
-
-## Command-Line & Developer Reference
-
-```powershell
-# Preview everything CleanYourPC detects on this PC (read-only)
-.\tools\cleanyourpc.ps1 -NonInteractive
-
-# Interactive dry-run + export your choices as a reusable debloat.txt
-.\tools\cleanyourpc.ps1 -DryRun -IncludeUnknown -ExportProfile .\my-pc.plan.txt
-
-# Apply a user-approved plan non-interactively (with auto-backup + optional Restore Point)
-.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
-
-# Read-only hardware, traps & Win32 trialware audit + sanitized snapshot
-.\tools\audit.ps1 -SaveSnapshot
-
-# 1-click full rollback (services, tasks, startup, registry, AC power, Store apps)
-.\tools\restore.ps1
+  +--- OFFLINE INFO CARD ----------------------------------------------+
+  | Item        : Downloaded Maps Manager (Set to Manual)
+  | What type?  : Windows Service (Set to Manual): A background Windows component.
+  |               Switching it from Automatic to Manual stops it wasting RAM at boot,
+  |               while still letting Windows start it on demand if an app asks for it.
+  | Guidance    : SAFE (Recommended for most PCs) — low risk, no impact on core Windows,
+  |               Wi-Fi, antivirus, or hardware.
+  | Good to know: Does NOT affect Google Maps, Apple Maps, or any maps in your web browser.
+  |               It only stops the built-in Windows Offline Maps downloader at boot.
+  | How to undo : Run Restore From Backup (as Admin) — restores original startup mode (Auto).
+  | Technical   : Downloaded Maps Manager [Auto/Stopped]
+  +--------------------------------------------------------------------+
 ```
 
-**Zero-dependency Python 3 CLI & Regression Test Suite (Windows / macOS / Linux):**
+<details>
+<summary><b>Click to see the Offline Beginner's Guide (<code>.\tools\cleanyourpc.ps1 -HelpGuide</code>)</b></summary>
+
+```text
+========================================================================
+  CleanYourPC v0.3.0 — Offline Beginner's Guide & Plain-English Glossary
+========================================================================
+
+WHAT ARE THESE ITEM TYPES?
+  APPX (Store App)  : Preinstalled Windows Store apps (like Bing News or Solitaire).
+                      Removing one frees clutter; you can reinstall from Microsoft Store.
+  SERVICE           : A background program that runs silently with Windows.
+                      - 'Disable' turns it off completely (fully reversible).
+                      - 'Set to Manual' stops it wasting RAM at startup, while still
+                        allowing Windows to start it on demand if an app ever needs it.
+  TASK              : A scheduled timer job (like background telemetry scans).
+                      Disabling stops it running automatically; never deletes files.
+  STARTUP           : An entry that auto-launches a program when you sign in.
+                      Removing it only stops auto-start; the program stays installed.
+  TWEAK             : An official Windows setting (like turning off Start Menu Bing ads
+                      or fixing an OEM power plan). Exact previous values are saved.
+
+WHAT DO THE SAFETY TIERS MEAN?
+  [SAFE]            : Recommended for almost everyone (telemetry, ads, promo clutter).
+  [OPTIONAL]        : Personal preference — keep it if you use that feature.
+                      Tip: Pressing Enter ALWAYS chooses [K]eep (the safest default).
+  [PROTECTED]       : Hidden & hard-blocked automatically (Windows core, Store, codecs,
+                      antivirus, game controllers, laptop fan/Fn/audio drivers).
+```
+
+</details>
+
+---
+
+## Safety guardrails
+
+CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`90` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
+
+- **Core Windows OS, Store, Media Codecs & Utilities:** `Microsoft.WindowsStore`, `WinAppRuntime`, `Winget.Source`, `HEVC`/`HEIF`/`AVC`/`VP9`/`AV1` codecs, Edge WebView, Terminal, Calculator, Notepad, Snipping Tool, Paint, Photos, Camera.
+- **Windows Defender & Third-Party Antivirus:** `WinDefend`, `SecurityHealthService`, `Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`.
+- **Game Controllers:** `GameInputRedistService`, `GameInputSvc`, and `XboxService` (Microsoft GameInput controller drivers — frequently mistaken for Xbox app bloat!).
+- **Multi-Brand Hardware, Fan, Audio & Fn-Key Bridges:** NVIDIA, AMD, Intel DPTF/IPF (`ipfsvc`, `dptftcs`), Realtek, Dolby, DTS, `AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSEU_Host_Launcher`, `SurfaceService`.
+- **Personal Data & Hibernation:** Never deletes local `OneDrive` folders or disables Windows Hibernation.
+
+See **[docs/DOS-AND-DONTS.md](docs/DOS-AND-DONTS.md)** for the full list of hard-won Windows/OEM gotchas.
+
+---
+
+## Tested PCs
+
+Every verified profile under [`examples/`](examples/README.md) improves offline consensus (*"Disabled on X, Kept on Y"*) for everyone else:
+
+| Brand | Model | OS | Measured Result |
+|---|---|---|---|
+| **HP** | [OMEN 15 (`15-en0010ca`)](examples/hp-omen-15-en0010ca/README.md) | Windows 11 Home | **+5.7 GB** idle RAM freed, **-28** services, **-39** Appx, OEM AC power traps fixed |
+| **Dell / Lenovo / ASUS / Acer / MSI / Samsung / Custom** | *Add your PC!* | Win 10 / 11 | Copy [`examples/_template/`](examples/_template/README.md) and open a PR |
+
+---
+
+## Restoring your PC
+
+Every apply run creates a timestamped backup under `backups/backup-YYYYMMDD-HHMMSS/` before modifying anything. To undo everything:
+
+- Double-click **`CleanYourPC.bat`** → **`[5] Restore From Backup`**, or
+- Run `.\tools\restore.ps1` in PowerShell (run as Admin if you changed Windows Services, System Tasks, or HKLM/Power tweaks).
+
+See **[docs/RESTORE.md](docs/RESTORE.md)** for full recovery details.
+
+---
+
+## Questions people ask
+
+- **Will this break Windows Update, Wi-Fi, Bluetooth, or my antivirus?**
+  No. Windows Update (`wuauserv`), Wi-Fi (`WlanSvc`), Bluetooth (`bthserv`), Defender, and all major third-party antivirus suites are hard-blocked in `catalog/protected.json`.
+- **Will my Xbox / PlayStation / USB game controller stop working?**
+  No. Unlike many scripts that blindly disable anything named `Xbox*`, CleanYourPC hard-protects `GameInputRedistService`, `GameInputSvc`, and `XboxService`.
+- **Why not a one-line `irm ... | iex` command?**
+  Piping remote code directly into Admin PowerShell requires internet and blind trust. CleanYourPC is plain, readable PowerShell + Python you can inspect, put on a USB stick, and run 100% offline.
+- **Does disabling OneDrive tasks delete my files?**
+  Never. CleanYourPC never deletes files inside `C:\Users\<name>\OneDrive`.
+
+---
+
+## Developer & CLI Reference
+
+```powershell
+# PowerShell 5.1 (Windows 10 & 11)
+.\tools\cleanyourpc.ps1 -HelpGuide                                       # Offline Beginner's Guide
+.\tools\cleanyourpc.ps1 -DryRun                                          # Interactive preview (zero changes)
+.\tools\cleanyourpc.ps1 -IncludeUnknown -ExportProfile .\my-pc.plan.txt  # Deep Discovery + export
+.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile      # Non-interactive apply (with backup)
+.\tools\audit.ps1 -SaveSnapshot                                          # Read-only audit + sanitized snapshot
+.\tools\restore.ps1                                                      # 1-click full rollback
+```
 
 ```bash
-# Validate all catalogs, tweaks, guardrails, and example profiles
+# Zero-dependency Python 3 parity (Windows / macOS / Linux)
 python3 tools/cleanyourpc.py validate
-
-# Match a saved PC snapshot offline (--include-unknown for Deep Discovery, --json for agents)
+python3 tools/cleanyourpc.py guide
 python3 tools/cleanyourpc.py match snapshots/snapshot-YYYYMMDD-HHMMSS.json --include-unknown
-
-# Run the full automated unit & PowerShell guardrail test suite
 python3 -m unittest discover -s tests -v
 ```
 
----
-
-## Expandable Modular Architecture
-
-```text
-cleanyourpc/
-├── CleanYourPC.bat            # Double-click offline launcher (Win 10 & 11)
-├── PROMPT.md                  # AI-agent runbook (online + offline)
-├── AGENTS.md                  # Auto-loaded agent rules (+ CLAUDE.md / GEMINI.md pointers)
-├── CHANGELOG.md               # Versioned release history
-├── catalog/
-│   ├── protected.json         # 90 hard-blocked NEVER-disable guardrails (OS, AV, GameInput, multi-OEM drivers)
-│   ├── microsoft.json         # Win 10/11 consumer apps, telemetry tasks (CompatTelRunner, CEIP), manual services
-│   ├── tweaks.json            # 15 universal reversible privacy, gaming, Explorer QoL & AC power tweaks
-│   └── oems/                  # Drop-in vendor files: acer, asus, dell, hp, lenovo, msi, samsung, thirdparty
-├── examples/                  # Community-tested PC profiles + _template/ starter
-├── tools/                     # Zero-dependency PowerShell 5.1 + Python 3 parity engines
-├── docs/                      # DOS-AND-DONTS.md & RESTORE.md
-└── tests/                     # Automated cross-platform Python & Windows PowerShell regression tests
-```
-
-See [examples/README.md](examples/README.md), [docs/DOS-AND-DONTS.md](docs/DOS-AND-DONTS.md), [docs/RESTORE.md](docs/RESTORE.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+See **[CONTRIBUTING.md](CONTRIBUTING.md)** and **[CHANGELOG.md](CHANGELOG.md)**.
 
 ---
 
 ## Acknowledgments & Inspiration
 
-CleanYourPC was directly inspired by **[Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv)** (MIT) — whose offline consensus matcher, hard-blocked safety rails, tested device `examples/`, and `PROMPT.md` showed how liberating a safe, transparent, agent-assisted cleaner can be.
+CleanYourPC was directly inspired by Gathin's **CleanYourTV** ([Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv), MIT) — whose offline consensus matcher, hard-blocked safety guardrails, tested device `examples/`, and `PROMPT.md` showed how empowering a safe, transparent, agent-assisted cleaner can be.
 
 We also gratefully draw inspiration from these outstanding MIT-licensed open-source Windows projects:
-- **[farag2/Sophia-Script-for-Windows](https://github.com/farag2/Sophia-Script-for-Windows)** & **[Sophia-Community/SophiApp](https://github.com/Sophia-Community/SophiApp)** — Microsoft-supported privacy policies, Explorer QoL tweaks, and telemetry scheduled task identification (`CompatTelRunner`, `Consolidator`, `ProgramDataUpdater`, `UsbCeip`).
+- **[farag2/Sophia-Script-for-Windows](https://github.com/farag2/Sophia-Script-for-Windows)** & **[Sophia-Community/SophiApp](https://github.com/Sophia-Community/SophiApp)** — Microsoft-supported privacy policies, Explorer QoL tweaks, and Windows telemetry scheduled tasks (`CompatTelRunner`, `Consolidator`, `ProgramDataUpdater`, `UsbCeip`).
 - **[ChrisTitusTech/winutil](https://github.com/ChrisTitusTech/winutil)** — `Automatic → Manual` service optimization philosophy, data-driven JSON tweaks, and native Windows System Restore Point checkpoints.
 - **[Raphire/Win11Debloat](https://github.com/Raphire/Win11Debloat)** — curated Windows 10/11 consumer & OEM UWP package taxonomy and portable list workflows.
 
@@ -106,6 +212,6 @@ We also gratefully draw inspiration from these outstanding MIT-licensed open-sou
 
 ## Disclaimer & Safety Notice
 
-CleanYourPC is provided **"AS IS"**, without warranty of any kind, under the [MIT License](LICENSE). Although CleanYourPC includes strict safety guardrails (`catalog/protected.json`), dry-run previews, automatic JSON backups, optional Windows System Restore Points, and 1-click rollback (`tools/restore.ps1`), modifying operating system apps, services, scheduled tasks, or registry settings always carries some risk — especially across diverse OEM hardware and future Windows updates.
+CleanYourPC is provided **"AS IS"**, without warranty of any kind, under the [MIT License](LICENSE). Although CleanYourPC includes strict safety guardrails (`catalog/protected.json`), dry-run previews, offline `[I]nfo` explanations, automatic JSON backups, optional Windows System Restore Points, and 1-click rollback (`tools/restore.ps1`), modifying operating system apps, services, scheduled tasks, or registry settings always carries some risk across diverse hardware and future Windows updates.
 
 **You choose every single item that gets changed, and you run this tool at your own discretion and responsibility.** The authors and contributors assume no liability for data loss, broken apps, or system instability. Always review items carefully (and try **Dry-Run** first!) before applying changes.

@@ -28,8 +28,13 @@
 .PARAMETER CreateRestorePoint
     Attempt to create a native Windows System Restore Point (when running as Admin) in addition
     to CleanYourPC's JSON backup snapshot before applying changes.
+.PARAMETER HelpGuide
+    Display the offline Beginner's Guide & Plain-English Glossary and exit (changes nothing).
 .PARAMETER ExportProfile
     Optional output path to save selected items as a clean, sanitized `debloat.txt`.
+.PARAMETER LogFile
+    Optional path to write a sanitized session log (default: `logs\cleanyourpc-YYYYMMDD-HHmmss.log`
+    on apply runs; pass explicitly to also capture a log during `-DryRun` or `-NonInteractive`).
 #>
 param(
     [switch]$DryRun,
@@ -41,10 +46,29 @@ param(
     [string]$ProfilePath,
     [switch]$ApplyProfile,
     [switch]$CreateRestorePoint,
-    [string]$ExportProfile
+    [switch]$HelpGuide,
+    [string]$ExportProfile,
+    [string]$LogFile
 )
 
-$CleanYourPCVersion = '0.2.0'
+$CleanYourPCVersion = '0.3.0'
+
+function Write-SessionLog {
+    param([string]$Message)
+    if (-not $script:ActiveLogFile) { return }
+    $safe = $Message
+    if ($env:USERPROFILE) { $safe = $safe.Replace($env:USERPROFILE, '<USERPROFILE>') }
+    if ($env:USERNAME)    { $safe = $safe -ireplace [regex]::Escape($env:USERNAME), '<USER>' }
+    $line = "[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $safe
+    Add-Content -Path $script:ActiveLogFile -Value $line -Encoding utf8 -ErrorAction SilentlyContinue
+}
+
+$script:ActiveLogFile = $null
+if ($LogFile) {
+    $logParent = Split-Path -Parent $LogFile
+    if ($logParent) { New-Item -ItemType Directory -Path $logParent -Force | Out-Null }
+    $script:ActiveLogFile = $LogFile
+}
 
 if ($ApplyProfile -and -not $ProfilePath) {
     Write-Error "-ApplyProfile requires -ProfilePath <path/to/plan.txt>. CleanYourPC refuses blind non-interactive runs."
@@ -184,6 +208,115 @@ function Get-PowerAcIndex {
     return $null
 }
 
+function Show-BeginnersGuide {
+    Write-Host ""
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host ("  CleanYourPC v{0} — Offline Beginner's Guide & Plain-English Glossary" -f $CleanYourPCVersion) -ForegroundColor Cyan
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "WHAT ARE THESE ITEM TYPES?" -ForegroundColor Yellow
+    Write-Host "  APPX (Store App)  : Preinstalled Windows Store apps (like Bing News or Solitaire)."
+    Write-Host "                      Removing one frees clutter; you can reinstall from Microsoft Store."
+    Write-Host "  SERVICE           : A background program that runs silently with Windows."
+    Write-Host "                      - 'Disable' turns it off completely (fully reversible)."
+    Write-Host "                      - 'Set to Manual' stops it wasting RAM at startup, while still"
+    Write-Host "                        allowing Windows to start it on demand if an app ever needs it."
+    Write-Host "  TASK              : A scheduled timer job (like background telemetry scans)."
+    Write-Host "                      Disabling stops it running automatically; never deletes files."
+    Write-Host "  STARTUP           : An entry that auto-launches a program when you sign in."
+    Write-Host "                      Removing it only stops auto-start; the program stays installed."
+    Write-Host "  TWEAK             : An official Windows setting (like turning off Start Menu Bing ads"
+    Write-Host "                      or fixing an OEM power plan). Exact previous values are saved."
+    Write-Host ""
+    Write-Host "WHAT DO THE SAFETY TIERS MEAN?" -ForegroundColor Yellow
+    Write-Host "  [SAFE]            : Recommended for almost everyone (telemetry, ads, promo clutter)."
+    Write-Host "  [OPTIONAL]        : Personal preference — keep it if you use that feature."
+    Write-Host "                      Tip: Pressing Enter ALWAYS chooses [K]eep (the safest default)."
+    Write-Host "  [PROTECTED]       : Hidden & hard-blocked automatically (Windows core, Store, codecs,"
+    Write-Host "                      antivirus, game controllers, laptop fan/Fn/audio drivers)."
+    Write-Host ""
+    Write-Host "HOW DO BACKUPS & UNDO WORK?" -ForegroundColor Yellow
+    Write-Host "  - Nothing changes until you finish reviewing and type YES."
+    Write-Host "  - Before changing anything, CleanYourPC saves a timestamped backup under backups\."
+    Write-Host "  - To undo everything anytime: run CleanYourPC.bat -> [5] Restore From Backup"
+    Write-Host "    (or run .\tools\restore.ps1 in PowerShell)."
+    Write-Host "  - Tip: Press [I] (or ?) on ANY item during review for an offline Info Card!"
+    Write-Host "========================================================================" -ForegroundColor Cyan
+}
+
+function Show-ItemInfoCard {
+    param([PSCustomObject]$Item)
+
+    $svcAct = if ($Item.PSObject.Properties['ServiceAction'] -and $Item.ServiceAction) { $Item.ServiceAction } else { 'disable' }
+    $typeExplain = switch ($Item.Type) {
+        'appx'    { "Store App (Appx): An installed Windows Store app. Removing it frees Start Menu clutter and background refresh overhead without touching your personal files." }
+        'service' {
+            if ($svcAct -eq 'manual') {
+                "Windows Service (Set to Manual): A background Windows component. Switching it from Automatic to Manual stops it wasting RAM at boot, while still letting Windows start it on demand if an app ever asks for it."
+            } else {
+                "Windows Service (Disable): A background Windows component. Disabling stops it from running; the service stays installed and can be re-enabled in 1 click via Restore."
+            }
+        }
+        'task'    { "Scheduled Task: A background timer job in Windows Task Scheduler. Disabling stops it from waking up on its own; nothing is deleted." }
+        'startup' { "Startup Entry: Automatically launches a program at Windows sign-in. Removing it ONLY stops auto-start — the program itself stays installed." }
+        'tweak'   {
+            if ($Item.Detail -eq 'power_ac') {
+                "AC Power Plan Setting: Adjusts plugged-in wall-power behavior only (battery/DC settings are left untouched)."
+            } else {
+                "Windows Registry Setting: Changes an official Windows setting or policy. CleanYourPC saves your exact previous value so Restore can revert it cleanly."
+            }
+        }
+        default   { "Windows configuration item." }
+    }
+
+    $recommendation = if ($Item.Category -like 'Uncataloged*') {
+        "Uncataloged item — ONLY disable if you recognize this program and know you do not use it. When unsure, press Enter to Keep."
+    } elseif ($Item.Tier -eq 'safe') {
+        "SAFE (Recommended for most PCs) — low risk, no impact on core Windows, Wi-Fi, antivirus, or hardware."
+    } else {
+        "OPTIONAL (Personal preference) — keep if you use this app or feature; press Enter to safely Keep."
+    }
+
+    $undoInfo = switch ($Item.Type) {
+        'appx'    { "Run Restore From Backup (attempts offline re-register), or reinstall anytime from Microsoft Store when online." }
+        'service' { "Run Restore From Backup (as Admin) — automatically restores exact original startup mode ($($Item.Extra.StartMode))." }
+        'task'    { "Run Restore From Backup — automatically re-enables the scheduled task." }
+        'startup' { "Run Restore From Backup — restores the exact Registry Run entry." }
+        'tweak'   { "Run Restore From Backup — restores your exact previous registry/power values automatically." }
+        default   { "Run Restore From Backup." }
+    }
+
+    Write-Host ""
+    Write-Host "  +--- OFFLINE INFO CARD ----------------------------------------------+" -ForegroundColor Magenta
+    Write-Host ("  | Item        : {0}" -f $Item.Name) -ForegroundColor White
+    Write-Host ("  | What type?  : {0}" -f $typeExplain) -ForegroundColor Gray
+    Write-Host ("  | Guidance    : {0}" -f $recommendation) -ForegroundColor Cyan
+    if ($Item.PSObject.Properties['LearnMore'] -and $Item.LearnMore) {
+        Write-Host ("  | Good to know: {0}" -f $Item.LearnMore) -ForegroundColor Green
+    }
+    Write-Host ("  | How to undo : {0}" -f $undoInfo) -ForegroundColor Yellow
+
+    # Exact technical detail line (helpful for power users & transparency)
+    if ($Item.Type -eq 'tweak' -and $Item.Extra.Kind -eq 'registry') {
+        Write-Host "  | Technical   : Registry changes:" -ForegroundColor DarkGray
+        foreach ($act in $Item.Extra.Actions) {
+            $prevText = if ($act.Previous.HasValue) { "$($act.Previous.Value)" } else { "<not set>" }
+            Write-Host ("  |   {0}\{1} : {2} -> {3}" -f $act.Path, $act.Name, $prevText, $act.NewValue) -ForegroundColor DarkGray
+        }
+    } elseif ($Item.Type -eq 'tweak' -and $Item.Extra.Kind -eq 'power_ac') {
+        Write-Host ("  | Technical   : powercfg AC {0}/{1} : {2} -> {3}" -f $Item.Extra.Subgroup, $Item.Extra.Setting, $Item.Extra.PreviousACValue, $Item.Extra.NewACValue) -ForegroundColor DarkGray
+    } elseif ($Item.Detail) {
+        Write-Host ("  | Technical   : {0}" -f $Item.Detail) -ForegroundColor DarkGray
+    }
+    Write-Host "  +--------------------------------------------------------------------+" -ForegroundColor Magenta
+    Write-Host ""
+}
+
+if ($HelpGuide) {
+    Show-BeginnersGuide
+    exit 0
+}
+
 # ------------------------------------------------------------------------------
 # Banner & Live Offline Scan
 # ------------------------------------------------------------------------------
@@ -192,6 +325,7 @@ Write-Host "====================================================================
 Write-Host ("  CleanYourPC v{0}  |  100% Offline  |  Win 10 & 11  |  Any PC Brand" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  Mode  : {0} | Admin: {1} | Tier: {2}" -f $modeLabel, $isAdmin, $Tier) -ForegroundColor DarkGray
+Write-SessionLog ("=== CleanYourPC v{0} | Mode={1} | Admin={2} | Tier={3} ===" -f $CleanYourPCVersion, $modeLabel, $isAdmin, $Tier)
 Write-Host ""
 Write-Host "Scanning this PC offline..." -ForegroundColor Yellow
 
@@ -338,6 +472,7 @@ foreach ($cat in $catalogItems) {
         if ($cat.type -eq 'startup' -and $m.Extra.NeedsAdmin) { $needsAdminItem = $true }
 
         $svcActVal = if ($m.PSObject.Properties['ServiceAction'] -and $m.ServiceAction) { $m.ServiceAction } else { 'disable' }
+        $learnMoreVal = if ($cat.PSObject.Properties['learn_more']) { $cat.learn_more } else { $null }
 
         $detected += [PSCustomObject]@{
             Type          = $cat.type
@@ -350,6 +485,7 @@ foreach ($cat in $catalogItems) {
             Tier          = $cat.tier
             Description   = $cat.description
             Impact        = $cat.impact
+            LearnMore     = $learnMoreVal
             NeedsAdmin    = $needsAdminItem
             Consensus     = (Get-ConsensusSummary -Type $cat.type -TargetName $m.Target -Consensus $consensus)
         }
@@ -404,6 +540,7 @@ if (-not $SkipTweaks) {
         }
 
         if ($needsChange) {
+            $twLearnMore = if ($tw.PSObject.Properties['learn_more']) { $tw.learn_more } else { $null }
             $detected += [PSCustomObject]@{
                 Type        = 'tweak'
                 Target      = $twTarget
@@ -414,6 +551,7 @@ if (-not $SkipTweaks) {
                 Tier        = $tw.tier
                 Description = $tw.description
                 Impact      = $tw.impact
+                LearnMore   = $twLearnMore
                 NeedsAdmin  = [bool]$tw.needs_admin
                 Consensus   = "Universal Windows tweak (auto-detected as not yet applied)"
             }
@@ -573,7 +711,7 @@ if ($ApplyProfile) {
 } else {
     Write-Host ""
     Write-Host "Review each item 1-by-1. Nothing changes until final confirmation." -ForegroundColor Cyan
-    Write-Host "Controls: [D]isable/Apply  [K]eep (Enter)  [A]ll remaining Safe  [S]kip category  [Q]uit" -ForegroundColor DarkGray
+    Write-Host "Controls: [D]isable/Apply  [K]eep (Enter)  [I]nfo  [A]ll Safe  [S]kip cat  [H]elp  [Q]uit" -ForegroundColor DarkGray
 
     $autoSelectSafe = $false
     $skippedCategories = @{}
@@ -600,13 +738,16 @@ if ($ApplyProfile) {
             Write-Host "  Note     : Requires Administrator privileges (re-run as Admin to apply)." -ForegroundColor Yellow
         }
 
-        $verb = if ($item.Type -eq 'tweak') { '[D]o/Apply' } else { '[D]isable' }
+        $verb = if ($item.Type -eq 'tweak') { '[D]o/Apply' } elseif ($item.PSObject.Properties['ServiceAction'] -and $item.ServiceAction -eq 'manual') { '[D]o (Set Manual)' } else { '[D]isable' }
         $decided = $false
         while (-not $decided) {
-            $ans = (Read-Host "  Action? $verb / [K]eep (Enter) / [A]ll Safe / [S]kip category / [Q]uit").Trim().ToLower()
+            $ans = (Read-Host "  Action? $verb / [K]eep (Enter) / [I]nfo / [A]ll Safe / [S]kip cat / [H]elp / [Q]uit").Trim().ToLower()
             switch ($ans) {
                 ''  { $decided = $true }
                 'k' { $decided = $true }
+                'i' { Show-ItemInfoCard -Item $item }
+                '?' { Show-ItemInfoCard -Item $item }
+                'h' { Show-BeginnersGuide }
                 'd' {
                     if ($item.NeedsAdmin -and -not $isAdmin -and -not $DryRun) {
                         Write-Host "  [WARN] Skipped: requires Administrator privileges." -ForegroundColor Yellow
@@ -636,7 +777,7 @@ if ($ApplyProfile) {
                     $i = $detected.Count
                     $decided = $true
                 }
-                default { Write-Host "  Please enter D, K, A, S, or Q." -ForegroundColor Yellow }
+                default { Write-Host "  Please enter D, K, I (more info), A, S, H (glossary), or Q." -ForegroundColor Yellow }
             }
         }
     }
@@ -672,24 +813,39 @@ if ($ExportProfile) {
 }
 
 if ($DryRun) {
+    Write-SessionLog ("DRY-RUN complete. Selected={0} item(s). Zero changes made." -f $selected.Count)
     Write-Host ""
     Write-Host "[DRY-RUN] Preview complete. Zero changes were made to your PC." -ForegroundColor Green
+    if ($script:ActiveLogFile) {
+        Write-Host ("[LOG] Sanitized session log saved to: {0}" -f $script:ActiveLogFile) -ForegroundColor DarkGray
+    }
     exit 0
 }
 
 if (-not $ApplyProfile) {
     Write-Host ""
-    $confirm = (Read-Host "Type YES to create a full backup and apply these changes (anything else cancels)").Trim()
+    $confirm = (Read-Host "Type YES to create an automatic backup first and apply these changes (anything else cancels)").Trim()
     if ($confirm -ne 'YES') {
+        Write-SessionLog "User cancelled before backup/apply."
         Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow
         exit 0
     }
 }
 
-# ------------------------------------------------------------------------------
-# Step 1: Automatic Timestamped Backup Snapshot
-# ------------------------------------------------------------------------------
+# Initialize default sanitized session log for real apply runs
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+if (-not $script:ActiveLogFile) {
+    $logsDir = Join-Path $RepoRoot 'logs'
+    New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
+    $script:ActiveLogFile = Join-Path $logsDir "cleanyourpc-$stamp.log"
+    Write-SessionLog ("=== CleanYourPC v{0} | Mode={1} | OSBuild={2} | Admin={3} ===" -f $CleanYourPCVersion, $modeLabel, $osBuild, $isAdmin)
+}
+
+# ------------------------------------------------------------------------------
+# Step 1: Automatic Timestamped Backup Snapshot (ALWAYS BEFORE ANY CHANGE!)
+# ------------------------------------------------------------------------------
+Write-Host ""
+Write-Host "[STEP 1/2] Creating automatic backup BEFORE changing anything..." -ForegroundColor Cyan
 $backupDir = Join-Path (Join-Path $RepoRoot 'backups') "backup-$stamp"
 New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
 
@@ -746,6 +902,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText((Join-Path $backupDir 'power.json'), ($powerBackup | ConvertTo-Json -Depth 4), $utf8NoBom)
 
 $manifest = [ordered]@{
+    version    = $CleanYourPCVersion
     created_at = (Get-Date -Format 'o')
     os_build   = $osBuild
     is_admin   = $isAdmin
@@ -754,8 +911,8 @@ $manifest = [ordered]@{
 }
 [System.IO.File]::WriteAllText((Join-Path $backupDir 'manifest.json'), ($manifest | ConvertTo-Json -Depth 4), $utf8NoBom)
 
-Write-Host ""
-Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Cyan
+Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
+Write-SessionLog ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $selected.Count, $stamp)
 
 # Optional native Windows System Restore Point (when running as Admin)
 if ($isAdmin) {
@@ -768,8 +925,10 @@ if ($isAdmin) {
         try {
             Checkpoint-Computer -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
             Write-Host "  [RESTORE-POINT] Windows System Restore Point created." -ForegroundColor Green
+            Write-SessionLog "[RESTORE-POINT] Created Windows System Restore Point."
         } catch {
             Write-Host ("  [INFO] System Restore Point skipped ({0}). JSON backup is still active." -f $_.Exception.Message) -ForegroundColor DarkGray
+            Write-SessionLog ("[INFO] System Restore Point skipped: {0}" -f $_.Exception.Message)
         }
     }
 }
@@ -777,6 +936,8 @@ if ($isAdmin) {
 # ------------------------------------------------------------------------------
 # Step 2: Apply Selected Changes (Re-checking Protected Guardrails First!)
 # ------------------------------------------------------------------------------
+Write-Host ""
+Write-Host "[STEP 2/2] Applying selected changes (re-verifying protected guardrails)..." -ForegroundColor Cyan
 $applied = 0
 $failed  = 0
 
@@ -785,6 +946,7 @@ foreach ($s in $selected) {
         $protReason = Test-IsProtected -Type $s.Type -TargetName $s.Target -ProtectedRules $protectedRules
         if ($protReason) {
             Write-Host ("  [BLOCKED] Refused to touch protected item {0}:{1} ({2})" -f $s.Type, $s.Target, $protReason) -ForegroundColor Red
+            Write-SessionLog ("[BLOCKED] {0}:{1} ({2})" -f $s.Type, $s.Target, $protReason)
             continue
         }
     }
@@ -798,6 +960,7 @@ foreach ($s in $selected) {
                     Remove-AppxPackage -Package $s.Extra.PackageFullName -ErrorAction Stop
                 }
                 Write-Host ("  [OK] Removed Appx: {0}" -f $s.Target) -ForegroundColor Green
+                Write-SessionLog ("[OK] Removed appx:{0}" -f $s.Target)
                 $applied++
             }
             'service' {
@@ -812,6 +975,7 @@ foreach ($s in $selected) {
                         }
                     }
                     Write-Host ("  [OK] Set Service to Manual (on-demand): {0}" -f $s.Target) -ForegroundColor Green
+                    Write-SessionLog ("[OK] Set service:{0} -> Manual" -f $s.Target)
                 } else {
                     if ($s.Extra.State -eq 'Running') {
                         Stop-Service -Name $s.Target -Force -ErrorAction SilentlyContinue
@@ -825,6 +989,7 @@ foreach ($s in $selected) {
                         }
                     }
                     Write-Host ("  [OK] Disabled Service: {0}" -f $s.Target) -ForegroundColor Green
+                    Write-SessionLog ("[OK] Disabled service:{0}" -f $s.Target)
                 }
                 $applied++
             }
@@ -834,11 +999,13 @@ foreach ($s in $selected) {
                 }
                 Disable-ScheduledTask -TaskName $s.Extra.TaskName -TaskPath $s.Extra.TaskPath -ErrorAction Stop | Out-Null
                 Write-Host ("  [OK] Disabled Task: {0}{1}" -f $s.Extra.TaskPath, $s.Extra.TaskName) -ForegroundColor Green
+                Write-SessionLog ("[OK] Disabled task:{0}{1}" -f $s.Extra.TaskPath, $s.Extra.TaskName)
                 $applied++
             }
             'startup' {
                 Remove-ItemProperty -Path $s.Extra.Path -Name $s.Extra.Name -ErrorAction Stop
                 Write-Host ("  [OK] Removed Startup Entry: {0}" -f $s.Target) -ForegroundColor Green
+                Write-SessionLog ("[OK] Removed startup:{0}" -f $s.Target)
                 $applied++
             }
             'tweak' {
@@ -848,21 +1015,26 @@ foreach ($s in $selected) {
                         New-ItemProperty -Path $act.Path -Name $act.Name -Value $act.NewValue -PropertyType $act.Type -Force -ErrorAction Stop | Out-Null
                     }
                     Write-Host ("  [OK] Applied Tweak: {0}" -f $s.Name) -ForegroundColor Green
+                    Write-SessionLog ("[OK] Applied tweak:{0}" -f $s.Target)
                     $applied++
                 } elseif ($s.Extra.Kind -eq 'power_ac') {
                     powercfg /setacvalueindex $s.Extra.SchemeGuid $s.Extra.Subgroup $s.Extra.Setting $s.Extra.NewACValue | Out-Null
                     powercfg /setactive $s.Extra.SchemeGuid | Out-Null
                     Write-Host ("  [OK] Applied AC Power Fix: {0} ({1} -> {2})" -f $s.Name, $s.Extra.PreviousACValue, $s.Extra.NewACValue) -ForegroundColor Green
+                    Write-SessionLog ("[OK] Applied tweak:{0} (AC {1} -> {2})" -f $s.Target, $s.Extra.PreviousACValue, $s.Extra.NewACValue)
                     $applied++
                 }
             }
         }
     } catch {
         Write-Host ("  [WARN] Failed {0}:{1} — {2}" -f $s.Type, $s.Target, $_.Exception.Message) -ForegroundColor Yellow
+        Write-SessionLog ("[WARN] Failed {0}:{1} - {2}" -f $s.Type, $s.Target, $_.Exception.Message)
         $failed++
     }
 }
 
+Write-SessionLog ("=== Complete | Applied={0} | Failed={1} ===" -f $applied, $failed)
 Write-Host ""
 Write-Host ("Done! Applied: {0} | Failed: {1}" -f $applied, $failed) -ForegroundColor Cyan
+Write-Host ("Session log (sanitized, safe to share for debugging): {0}" -f $script:ActiveLogFile) -ForegroundColor DarkGray
 Write-Host ("To undo everything anytime, run: .\tools\restore.ps1 -BackupDir `"{0}`"" -f $backupDir) -ForegroundColor DarkGray

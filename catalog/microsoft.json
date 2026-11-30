@@ -456,6 +456,7 @@
       "os": ["win10", "win11"],
       "description": "Main Windows diagnostic telemetry uploader service.",
       "impact": "Safe to disable; reduces background disk/network activity. Fully reversible.",
+      "learn_more": "Does NOT break Windows Update, Wi-Fi, Microsoft Store, or any installed programs. It only stops Microsoft's background usage-logging uploader.",
       "needs_admin": true
     },
     {
@@ -468,6 +469,7 @@
       "os": ["win10", "win11"],
       "description": "Telemetry and mobile device management push routing service.",
       "impact": "Safe to disable on personal PCs.",
+      "learn_more": "Despite the technical name, this has NOTHING to do with Wi-Fi, Bluetooth, or your internet connection. It is an old enterprise/telemetry push router unused on home PCs.",
       "needs_admin": true
     },
     {
@@ -480,6 +482,7 @@
       "os": ["win10", "win11"],
       "description": "Storefront display-mode service used on demo laptops in retail shops.",
       "impact": "None on personal PCs.",
+      "learn_more": "Only used by electronics stores like Best Buy to loop demo videos on display laptops. Completely unnecessary on a personal PC.",
       "needs_admin": true
     },
     {
@@ -493,6 +496,7 @@
       "os": ["win10", "win11"],
       "description": "Runs automatically at boot for offline Windows Maps even if you never use Maps.",
       "impact": "Switched from Automatic to Manual (starts on demand if an app ever needs it). Fully reversible.",
+      "learn_more": "Does NOT affect Google Maps, Apple Maps, or any maps in your web browser. It only stops the built-in Windows Offline Maps downloader from running at every boot.",
       "needs_admin": true
     },
     {
@@ -506,6 +510,7 @@
       "os": ["win10", "win11"],
       "description": "Collects and uploads crash reports to Microsoft.",
       "impact": "Switched to Manual so it does not linger at startup; Windows can still invoke it on demand.",
+      "learn_more": "Your apps will NOT crash more often. This just stops the error-report uploader from staying awake in the background when nothing has crashed.",
       "needs_admin": true
     },
     {
@@ -518,6 +523,7 @@
       "os": ["win10", "win11"],
       "description": "Allows remote network users to modify this PC's registry.",
       "impact": "Safer disabled on personal/home PCs; fully reversible.",
+      "learn_more": "Only used by corporate IT admins managing office PCs remotely. Disabling it on a home PC actually improves security with zero downside.",
       "needs_admin": true
     },
     {
@@ -578,6 +584,7 @@
       "os": ["win10", "win11"],
       "description": "Background compatibility telemetry scanner (CompatTelRunner.exe — notorious for random CPU/disk spikes).",
       "impact": "Eliminates idle disk/CPU spikes; Windows Update and apps keep working normally. Fully reversible.",
+      "learn_more": "Does NOT affect whether your apps or games run. It only stops a periodic background scan that sends hardware/software telemetry to Microsoft and often makes laptop fans spin up randomly.",
       "needs_admin": true
     },
     {
@@ -590,6 +597,7 @@
       "os": ["win10", "win11"],
       "description": "Collects and uploads installed program telemetry data to Microsoft.",
       "impact": "Safe to disable; does not affect application compatibility.",
+      "learn_more": "Despite the word 'Updater', this does NOT update your programs or Windows. It only uploads usage data about which apps you run.",
       "needs_admin": true
     },
     {
@@ -602,6 +610,7 @@
       "os": ["win10", "win11"],
       "description": "Aggregates and sends Windows Customer Experience Improvement Program (CEIP) usage data.",
       "impact": "Safe to disable; fully reversible.",
+      "learn_more": "Think of this as an optional Microsoft survey that runs quietly in the background. Turning it off has zero effect on any app or feature.",
       "needs_admin": true
     },
     {
@@ -614,6 +623,7 @@
       "os": ["win10", "win11"],
       "description": "Collects USB device usage statistics for Microsoft CEIP.",
       "impact": "Safe to disable; USB devices and controllers are completely unaffected.",
+      "learn_more": "Does NOT affect USB ports, mice, keyboards, flash drives, webcams, phones, or game controllers. It only stops Windows from logging statistics about which USB devices you plug in.",
       "needs_admin": true
     },
     {

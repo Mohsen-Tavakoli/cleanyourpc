@@ -1,12 +1,12 @@
 @echo off
 setlocal
-title CleanYourPC - Offline Interactive Windows 10/11 Optimizer
+title CleanYourPC v0.3.0 - Offline Interactive Windows 10/11 Optimizer
 cd /d "%~dp0"
 
 :menu
 cls
 echo ========================================================================
-echo   CleanYourPC v0.2.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
+echo   CleanYourPC v0.3.0  ^|  100%% Offline  ^|  Win 10 ^& 11  ^|  Any PC Brand
 echo   Every change is opt-in, backed up, and reversible. Use at own risk.
 echo ========================================================================
 echo.
@@ -15,15 +15,19 @@ echo   [2] Interactive 1-by-1 Clean ^& Tune (Auto-Backup + Apply selected)
 echo   [3] Deep Discovery Mode (Also review uncataloged Store apps ^& Startup)
 echo   [4] Read-Only PC Audit ^& Hidden Performance Traps Report
 echo   [5] Restore From Backup (1-Click Full Rollback)
+echo   [H] Beginner's Guide ^& Plain-English Glossary (Offline Help)
 echo   [6] Exit
 echo.
-set /p choice=Choose an option (1-6): 
+echo   Tip: During review, press [I] on any item for a plain-English Info Card!
+echo.
+set /p choice=Choose an option (1-6, or H): 
 
 if "%choice%"=="1" goto dryrun
 if "%choice%"=="2" goto apply
 if "%choice%"=="3" goto deep
 if "%choice%"=="4" goto audit
 if "%choice%"=="5" goto restore
+if /I "%choice%"=="H" goto helpguide
 if "%choice%"=="6" goto end
 goto menu
 
@@ -65,6 +69,13 @@ goto menu
 :restore
 echo.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\restore.ps1"
+echo.
+pause
+goto menu
+
+:helpguide
+echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\cleanyourpc.ps1" -HelpGuide
 echo.
 pause
 goto menu

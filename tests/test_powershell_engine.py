@@ -8,6 +8,7 @@ changes to the host OS.
 
 from __future__ import annotations
 
+import os
 import platform
 import subprocess
 import tempfile
@@ -128,6 +129,59 @@ class TestPowerShellEngine(unittest.TestCase):
     def test_restore_rejects_missing_backup_dir(self) -> None:
         res = run_ps(["-File", str(TOOLS_DIR / "restore.ps1"), "-BackupDir", "C:\\NonExistent\\CleanYourPC\\Backup"])
         self.assertNotEqual(res.returncode, 0, "Expected restore.ps1 to exit non-zero for missing BackupDir")
+
+    def test_help_guide_prints_offline_glossary(self) -> None:
+        res = run_ps(["-File", str(TOOLS_DIR / "cleanyourpc.ps1"), "-HelpGuide"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Offline Beginner's Guide", res.stdout)
+        self.assertIn("HOW DO BACKUPS & UNDO WORK?", res.stdout)
+
+    def test_interactive_info_card_displays_offline_explanation(self) -> None:
+        proc = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(TOOLS_DIR / "cleanyourpc.ps1"),
+                "-DryRun",
+            ],
+            input="i\nk\nq\n",
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        if "Found 0 actionable" not in proc.stdout:
+            self.assertIn("OFFLINE INFO CARD", proc.stdout)
+            self.assertIn("What type?", proc.stdout)
+            self.assertIn("How to undo", proc.stdout)
+
+    def test_sanitized_session_log_writes_and_scrubs_username(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            log_path = Path(td) / "dryrun-session.log"
+            res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-NonInteractive",
+                    "-LogFile",
+                    str(log_path),
+                ]
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(log_path.is_file(), "Expected -LogFile to create a sanitized session log")
+            content = log_path.read_text(encoding="utf-8-sig")
+            self.assertIn("CleanYourPC v", content)
+            user = os.environ.get("USERNAME", "")
+            if user and len(user) >= 3:
+                self.assertNotIn(user.lower(), content.lower(), "Session log must scrub USERNAME")
+
+    def test_restore_list_backups_exits_cleanly(self) -> None:
+        res = run_ps(["-File", str(TOOLS_DIR / "restore.ps1"), "-ListBackups"])
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Available Backups", res.stdout)
 
 
 if __name__ == "__main__":
