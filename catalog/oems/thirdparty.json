@@ -133,6 +133,78 @@
       "description": "Scheduled background check for Adobe Reader updates.",
       "impact": "Acrobat Reader continues working normally.",
       "needs_admin": true
+    },
+    {
+      "id": "task:Intel Telemetry 2 (x86)",
+      "type": "task",
+      "pattern": "Intel Telemetry*",
+      "name": "Intel Customer Telemetry Scheduled Task",
+      "category": "Third-Party Telemetry",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled Intel Product Improvement Program telemetry uploader.",
+      "impact": "Safe to disable; Intel CPU, chipset, graphics, and Wi-Fi drivers are unaffected.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:Razer Chroma SDK Service",
+      "type": "service",
+      "pattern": "Razer Chroma SDK*",
+      "name": "Razer Chroma SDK Background Service",
+      "category": "Third-Party Peripheral Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background RGB lighting sync daemon installed by Razer Synapse.",
+      "impact": "Keep if you use Razer Chroma RGB game lighting effects; mouse and keyboard input keep working without it.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:Razer Game Manager Service 3",
+      "type": "service",
+      "pattern": "Razer Game Manager Service*",
+      "name": "Razer Game Manager Background Service",
+      "category": "Third-Party Peripheral Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background game-launch watcher for Razer Synapse auto-switching profiles.",
+      "impact": "Keep if you rely on automatic per-game Razer Synapse DPI/macro profile switching.",
+      "needs_admin": true
+    },
+    {
+      "id": "service:RGS",
+      "type": "service",
+      "pattern": "RGS",
+      "name": "Razer Game Scanner Service",
+      "category": "Third-Party Peripheral Services",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background service that scans drives for installed games for Razer Cortex/Synapse.",
+      "impact": "Safe to disable unless you actively use Razer Cortex game library scanning.",
+      "needs_admin": true
+    },
+    {
+      "id": "startup:MicrosoftEdgeAutoLaunch",
+      "type": "startup",
+      "pattern": "MicrosoftEdgeAutoLaunch*",
+      "name": "Microsoft Edge Background Auto-Launch",
+      "category": "Third-Party Updaters",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Pre-launches Microsoft Edge processes silently at Windows sign-in.",
+      "impact": "Removing stops Edge from using idle RAM at boot; Edge still opens normally whenever you click it.",
+      "needs_admin": false
+    },
+    {
+      "id": "task:Opera scheduled Autoupdate",
+      "type": "task",
+      "pattern": "Opera scheduled Autoupdate*",
+      "name": "Opera Browser Scheduled Auto-Update Task",
+      "category": "Third-Party Updaters",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Background timer task checking for Opera browser updates even when Opera is closed.",
+      "impact": "Opera still checks for updates when you open the browser.",
+      "needs_admin": false
     }
   ]
 }

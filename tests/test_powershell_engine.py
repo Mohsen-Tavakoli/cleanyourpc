@@ -177,7 +177,7 @@ class TestPowerShellEngine(unittest.TestCase):
                 str(TOOLS_DIR / "cleanyourpc.ps1"),
                 "-DryRun",
             ],
-            input="i\nk\nq\n",
+            input="i\ny\nq\n",
             capture_output=True,
             text=True,
             timeout=45,
@@ -187,6 +187,7 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("OFFLINE INFO CARD", proc.stdout)
             self.assertIn("What type?", proc.stdout)
             self.assertIn("How to undo", proc.stdout)
+            self.assertIn("-> Queued.", proc.stdout)
 
     def test_sanitized_session_log_writes_and_scrubs_username(self) -> None:
         with tempfile.TemporaryDirectory() as td:

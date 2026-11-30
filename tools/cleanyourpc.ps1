@@ -480,7 +480,7 @@ if ($ApplyProfile) {
 } else {
     Write-Host ""
     Write-Host "Review each item 1-by-1. Nothing changes until final confirmation." -ForegroundColor Cyan
-    Write-Host "Controls: [D]isable/Apply  [K]eep (Enter)  [I]nfo  [A]ll Safe  [S]kip cat  [H]elp  [Q]uit" -ForegroundColor DarkGray
+    Write-Host "Controls: [D]isable/Apply (or Y)  [K]eep (Enter)  [I]nfo  [A]ll Safe  [S]kip cat  [H]elp  [Q]uit" -ForegroundColor DarkGray
 
     $autoSelectSafe = $false
     $skippedCategories = @{}
@@ -517,7 +517,7 @@ if ($ApplyProfile) {
                 'i' { Show-ItemInfoCard -Item $item }
                 '?' { Show-ItemInfoCard -Item $item }
                 'h' { Show-BeginnersGuide }
-                'd' {
+                { $_ -in @('d', 'y', 'yes') } {
                     if ($item.NeedsAdmin -and -not $isAdmin -and -not $DryRun) {
                         Write-Host "  [WARN] Skipped: requires Administrator privileges." -ForegroundColor Yellow
                     } else {
@@ -546,7 +546,7 @@ if ($ApplyProfile) {
                     $i = $detected.Count
                     $decided = $true
                 }
-                default { Write-Host "  Please enter D, K, I (more info), A, S, H (glossary), or Q." -ForegroundColor Yellow }
+                default { Write-Host "  Please enter D (or Y), K, I (more info), A, S, H (glossary), or Q." -ForegroundColor Yellow }
             }
         }
     }

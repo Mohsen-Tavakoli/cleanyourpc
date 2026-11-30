@@ -85,10 +85,15 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("service", "LITSSVC"),
             ("service", "DellPowerManagerService"),
             ("service", "SurfaceService"),
+            ("service", "QcomWlanSrv"),
+            ("service", "AtherosSvc"),
+            ("service", "AdskLicensingService"),
+            ("service", "FlexNet Licensing Service 64"),
             ("service", "ipfsvc"),
             ("service", "NVDisplay.ContainerLocalSystem"),
             # Protected Store & Hardware Apps
             ("appx", "Microsoft.WindowsStore"),
+            ("appx", "Microsoft.LanguageExperiencePacken-US"),
             ("appx", "Microsoft.Paint"),
             ("appx", "Microsoft.Windows.Photos"),
             ("appx", "NVIDIACorp.NVIDIAControlPanel"),
@@ -99,6 +104,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("appx", "Microsoft.HEIFImageExtension"),
             ("appx", "Microsoft.Winget.Source"),
             ("startup", "HPSEU_Host_Launcher"),
+            ("startup", "RTHDVCPL"),
         ]
         for item_type, target in must_block:
             reason = cleanyourpc.is_protected(item_type, target, rules)
@@ -115,6 +121,12 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             ("service", "DiagTrack"),
             ("service", "HpTouchpointAnalyticsService"),
             ("service", "DellDigitalDeliverySvc"),
+            ("service", "Killer Network Service"),
+            ("service", "xTendUtilityService"),
+            ("service", "Razer Game Manager Service 3"),
+            ("task", "MSI_Help_Desk_Agent"),
+            ("task", "Intel Telemetry 2 (x86)"),
+            ("startup", "MicrosoftEdgeAutoLaunch_12345"),
         ]:
             self.assertIsNone(cleanyourpc.is_protected(item_type, target, rules))
 
@@ -169,7 +181,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
-        self.assertEqual(total_profiles, 1, "Expected examples/_template to be excluded from profile count")
+        self.assertEqual(total_profiles, 2, "Expected 2 verified profiles with examples/_template excluded")
 
 
 class TestCleanYourPCNegativeValidation(unittest.TestCase):
@@ -425,10 +437,10 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             self.assertIn("Microsoft.BingNews", targets)
             self.assertIn("SomeRandomOEM.PromoWidget", targets)
 
-            # Simulate interactive 1-by-1: press [I]nfo and [H]elp on 1st item, disable 1st, keep 2nd, quit
+            # Simulate interactive 1-by-1: press [I]nfo and [H]elp on 1st item, queue 1st via Y alias, keep 2nd, quit
             int_res = subprocess.run(
                 [sys.executable, str(CLI_SCRIPT), "interactive", str(snap_file), "--out", str(plan_file)],
-                input="i\nh\nd\nk\nq\n",
+                input="i\nh\ny\nk\nq\n",
                 capture_output=True,
                 text=True,
             )

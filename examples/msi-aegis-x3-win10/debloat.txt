@@ -1,0 +1,48 @@
+# MSI Z270 Gaming Aegis X3 (MS-B909) — Windows 10 Enterprise (Build 19045)
+# Active lines = disabled/removed/set-to-manual on this verified desktop.
+# Commented lines (# type:target # KEPT: reason) = intentionally kept.
+
+# --- Microsoft Consumer, Telemetry & Legacy Apps (Appx) ---
+appx:Microsoft.549981C3F5F10                    # Retired Cortana Store app
+appx:Microsoft.BingSearch                       # Start Menu Bing web search package
+appx:Microsoft.BingWeather                      # MSN Weather feed
+appx:Microsoft.GetHelp                          # Microsoft Get Help app
+appx:Microsoft.Getstarted                       # Microsoft Tips / Get Started
+appx:Microsoft.MicrosoftOfficeHub               # Microsoft 365 upsell hub
+appx:Microsoft.MicrosoftStickyNotes             # Unused Sticky Notes
+appx:Microsoft.MixedReality.Portal              # Deprecated Mixed Reality Portal
+appx:Microsoft.People                           # Legacy People contacts app
+appx:Microsoft.WindowsFeedbackHub               # Feedback Hub surveys
+appx:Microsoft.YourPhone                        # Unused Phone Link
+appx:microsoft.windowscommunicationsapps        # Legacy Mail & Calendar
+
+# --- Xbox / Game Bar Overlays (Optional — GameInput controllers kept!) ---
+appx:Microsoft.XboxApp                          # Legacy Xbox Console Companion
+appx:Microsoft.XboxGameOverlay                  # Unused Game Bar plugin
+appx:Microsoft.XboxGamingOverlay                # Unused Win+G overlay
+appx:Microsoft.XboxSpeechToTextOverlay          # Unused Xbox speech overlay
+
+# --- Services (Disabled or Set to Manual) ---
+service:RetailDemo                              # Unused Retail Demo service
+service:dmwappushservice                        # WAP Push telemetry routing
+service:DoSvc                                   # Delivery Optimization (Set to Manual)
+service:MapsBroker                              # Downloaded Maps Manager (Set to Manual)
+
+# --- Scheduled Tasks ---
+task:Consolidator                               # Windows CEIP telemetry task
+task:ProgramDataUpdater                         # Application Experience telemetry
+task:UsbCeip                                    # USB CEIP telemetry task
+task:OneDrive*                                  # Unused OneDrive auto-start/update tasks
+
+# --- Universal Tweaks ---
+tweak:disable-bing-start-search                 # Local instant Start Menu search
+tweak:disable-gamedvr                           # Disable background GameDVR capture
+tweak:fix-ac-min-cpu                            # Lower AC Min CPU from 100% -> 5%
+
+# --- Intentionally Kept (Wi-Fi Drivers, Licensing, Audio, Pascal GPU) ---
+# service:QcomWlanSrv                           # KEPT: Qualcomm/Atheros Wi-Fi driver service
+# service:AtherosSvc                            # KEPT: Qualcomm/Atheros Wi-Fi driver service
+# service:AdskLicensingService                  # KEPT: Autodesk desktop license manager
+# service:FlexNet Licensing Service 64          # KEPT: CAD/engineering license manager
+# startup:RTHDVCPL                              # KEPT: Realtek HD Audio Manager tray launcher
+# tweak:enable-hags                             # KEPT OFF: GTX 1080 (Pascal) performs best with HAGS Off
