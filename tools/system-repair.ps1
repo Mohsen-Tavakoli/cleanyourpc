@@ -82,6 +82,19 @@ if (-not $isAdmin) {
     exit 1
 }
 
+if ($Mode -eq 'Repair' -and -not $Apply) {
+    Write-Host ""
+    Write-Host "This will run official Windows repair tools:" -ForegroundColor White
+    Write-Host "  1) DISM /Online /Cleanup-Image /RestoreHealth" -ForegroundColor DarkGray
+    Write-Host "  2) sfc /scannow" -ForegroundColor DarkGray
+    Write-Host "Note: This can take 5-15 minutes and does NOT touch personal files or installed apps." -ForegroundColor DarkGray
+    $confirm = Read-HostTrimmed -Prompt "Type YES to start Windows integrity repair (anything else cancels)"
+    if ($confirm -ne 'YES') {
+        Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow
+        exit 0
+    }
+}
+
 if (-not $LogFile) {
     $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -FallbackLeaf 'logs' -Quiet
     $LogFile = Get-UniquePath -BasePath (Join-Path $logsDir ("system-repair-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))) -Extension '.log'
@@ -92,58 +105,44 @@ if (-not $LogFile) {
 
 Write-CleanYourPCLog -Path $LogFile -Message ("=== CleanYourPC System Integrity Helper v{0} | Mode={1} ===" -f $CleanYourPCVersion, $Mode)
 
-if ($Mode -eq 'Repair' -and -not $Apply) {
-    Write-Host ""
-    Write-Host "This will run official Windows repair tools:" -ForegroundColor White
-    Write-Host "  1) DISM /Online /Cleanup-Image /RestoreHealth" -ForegroundColor DarkGray
-    Write-Host "  2) sfc /scannow" -ForegroundColor DarkGray
-    Write-Host "Note: This can take 5-15 minutes and does NOT touch personal files or installed apps." -ForegroundColor DarkGray
-    $confirm = (Read-Host "Type YES to start Windows integrity repair (anything else cancels)").Trim()
-    if ($confirm -ne 'YES') {
-        Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow
-        exit 0
-    }
-}
-
 $exitCode = 0
 switch ($Mode) {
     'Check' {
         Write-Host "`nRunning read-only component store health check (DISM /CheckHealth)..." -ForegroundColor Cyan
-        $out = & DISM.exe /Online /Cleanup-Image /CheckHealth 2>&1
-        $exitCode = $LASTEXITCODE
-        foreach ($line in $out) {
+        & DISM.exe /Online /Cleanup-Image /CheckHealth 2>&1 | ForEach-Object {
+            $line = "$_"
             Write-Host "  $line"
             Write-CleanYourPCLog -Path $LogFile -Message "[DISM-CHECK] $line"
         }
+        $exitCode = $LASTEXITCODE
     }
     'Scan' {
         Write-Host "`nRunning read-only deep component store scan (DISM /ScanHealth)..." -ForegroundColor Cyan
-        $out = & DISM.exe /Online /Cleanup-Image /ScanHealth 2>&1
-        $exitCode = $LASTEXITCODE
-        foreach ($line in $out) {
+        & DISM.exe /Online /Cleanup-Image /ScanHealth 2>&1 | ForEach-Object {
+            $line = "$_"
             Write-Host "  $line"
             Write-CleanYourPCLog -Path $LogFile -Message "[DISM-SCAN] $line"
         }
+        $exitCode = $LASTEXITCODE
     }
     'Repair' {
-        Write-Host "`n[1/2] Running DISM /Online /Cleanup-Image /RestoreHealth..." -ForegroundColor Cyan
-        $dismOut = & DISM.exe /Online /Cleanup-Image /RestoreHealth 2>&1
-        $dismCode = $LASTEXITCODE
-        foreach ($line in $dismOut) {
+        Write-Host "`n[1/2] Running DISM /Online /Cleanup-Image /RestoreHealth (streaming progress live)..." -ForegroundColor Cyan
+        & DISM.exe /Online /Cleanup-Image /RestoreHealth 2>&1 | ForEach-Object {
+            $line = "$_"
             Write-Host "  $line"
             Write-CleanYourPCLog -Path $LogFile -Message "[DISM-REPAIR] $line"
         }
+        $dismCode = $LASTEXITCODE
 
-        Write-Host "`n[2/2] Running sfc /scannow..." -ForegroundColor Cyan
-        $sfcOut = & sfc.exe /scannow 2>&1
-        $sfcCode = $LASTEXITCODE
-        foreach ($line in $sfcOut) {
-            $cleanLine = ("$line" -replace "`0", '').Trim()
+        Write-Host "`n[2/2] Running sfc /scannow (streaming progress live)..." -ForegroundColor Cyan
+        & sfc.exe /scannow 2>&1 | ForEach-Object {
+            $cleanLine = ("$_" -replace "`0", '').Trim()
             if ($cleanLine) {
                 Write-Host "  $cleanLine"
                 Write-CleanYourPCLog -Path $LogFile -Message "[SFC] $cleanLine"
             }
         }
+        $sfcCode = $LASTEXITCODE
         $exitCode = if ($dismCode -ne 0) { $dismCode } else { $sfcCode }
     }
 }

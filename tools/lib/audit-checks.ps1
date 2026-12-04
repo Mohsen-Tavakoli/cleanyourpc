@@ -13,17 +13,26 @@ function Get-ModernStandbyInfo {
     $rawStates = @()
     try {
         $lines = @(powercfg /a 2>$null)
-        $joined = $lines -join "`n"
-        if ($joined -match 'Standby\s*\(S0 Low Power Idle\)') {
-            $modernStandby = $true
-        }
-        if ($joined -match '(?m)^\s*Hibernate\s*$') {
-            $hibernateAvail = $true
-        }
+        $sectionCount = 0
         foreach ($ln in $lines) {
             $t = $ln.Trim()
-            if ($t -match '^(Standby|Hibernate|Fast Startup)') {
+            if (-not $t) { continue }
+            # powercfg /a prints two section headers ending with ':':
+            #   1) "The following sleep states are available on this system:"
+            #   2) "The following sleep states are not available on this system:"
+            # Stop immediately upon reaching the 2nd header (works across Windows locales too).
+            if ($t.EndsWith(':')) {
+                $sectionCount++
+                if ($sectionCount -ge 2) { break }
+                continue
+            }
+            if ($sectionCount -eq 1) {
                 $rawStates += $t
+                if ($t -match 'Standby\s*\(S0 Low Power Idle\)') {
+                    $modernStandby = $true
+                } elseif ($t -match '^Hibernate\b') {
+                    $hibernateAvail = $true
+                }
             }
         }
     } catch {}
@@ -166,7 +175,10 @@ function Get-LaptopBatteryHealth {
 }
 
 function Get-GpuCodecAdvisory {
-    param([array]$GpuRecords)
+    param(
+        [array]$GpuRecords,
+        [string]$CpuName = ''
+    )
     $gpuNames = @($GpuRecords | ForEach-Object { "$($_.name)" } | Where-Object { $_ })
     if ($gpuNames.Count -eq 0) {
         return [ordered]@{
@@ -178,28 +190,48 @@ function Get-GpuCodecAdvisory {
         }
     }
 
-    # Known GPUs WITH native AV1 hardware decode (RTX 30/40/50, RX 6000+, Intel 11th+/Arc, Snapdragon X1)
-    $av1CapableRegex = 'RTX\s*(30|40|50)\d{2}|RTX\s*A\d{3,4}|RTX\s*\d{4}\s*Ada|RX\s*(6|7|8|9)\d{3}|Radeon\s*(660M|680M|740M|760M|780M|860M|880M|890M)|Intel\(R\)\s*Arc|Iris\(R\)\s*Xe|UHD\s*Graphics\s*7\d{2}|Intel\(R\)\s*Graphics|Adreno.*X1'
-    # Known pre-AV1 GPUs that hardware-decode VP9/H.264 well but software-decode AV1 on CPU
-    $preAv1Regex = 'GTX\s*(9|10|16)\d{2}|RTX\s*20\d{2}|GT\s*1030|TITAN\s*X|RX\s*(4|5)\d{2}|RX\s*5\d{3}|Vega|Radeon\(TM\)\s*Graphics|UHD\s*Graphics\s*6\d{2}|HD\s*Graphics'
+    # Known GPUs WITH native AV1 hardware decode (RTX 30/40/50, RX 6600+/7000/8000/9000 excl. Navi 24 6400/6500, Intel 11th+/Arc, Snapdragon X1)
+    $av1CapableRegex = 'RTX\s*(30|40|50)\d{2}|RTX\s*A\d{3,4}|RTX\s*\d{4}\s*Ada|RX\s*(6[6-9]\d{2}|[789]\d{3})|Radeon\s*(660M|680M|740M|760M|780M|860M|880M|890M)|Intel\(R\)\s*Arc|Iris\(R\)\s*Xe|UHD\s*Graphics\s*7\d{2}|Adreno.*X1'
+    # Ryzen 6000/7000/8000/9000 RDNA2/RDNA3 iGPUs also report as "AMD Radeon(TM) Graphics" and DO support AV1 HW decode
+    $amdAv1CpuRegex  = 'Ryzen\s+[3579]\s+[6789]\d{3}|Ryzen\s+AI'
+    # Known pre-AV1 GPUs (hardware-decode VP9/H.264 on Pascal+/Vega+/Kaby+, except Maxwell GTX 970/980/980 Ti)
+    $preAv1Regex     = 'GTX\s*(9|10|16)\d{2}|RTX\s*20\d{2}|GT\s*1030|TITAN\s*X|RX\s*(4|5)\d{2}|RX\s*5\d{3}|RX\s*6[45]00|Vega|UHD\s*Graphics\s*6\d{2}|HD\s*Graphics'
+    $noVp9Regex      = 'GTX\s*9(70|80)|TITAN\s*X\b'
 
     $hasAv1Hw = $false
     $hasKnownPreAv1 = $false
+    $hasVp9Hw = $false
     foreach ($gn in $gpuNames) {
-        if ($gn -match $av1CapableRegex) { $hasAv1Hw = $true }
-        elseif ($gn -match $preAv1Regex) { $hasKnownPreAv1 = $true }
+        if ($gn -match $av1CapableRegex) {
+            $hasAv1Hw = $true
+            $hasVp9Hw = $true
+        } elseif ($gn -match 'Radeon\(TM\)\s*Graphics') {
+            if ($CpuName -and $CpuName -match $amdAv1CpuRegex) {
+                $hasAv1Hw = $true
+                $hasVp9Hw = $true
+            } elseif ($CpuName -and $CpuName -match 'Ryzen\s+[3579]\s+[2345]\d{3}') {
+                $hasKnownPreAv1 = $true
+                $hasVp9Hw = $true
+            }
+        } elseif ($gn -match $preAv1Regex) {
+            $hasKnownPreAv1 = $true
+            if ($gn -notmatch $noVp9Regex) { $hasVp9Hw = $true }
+        }
     }
+
+    $av1Result = if ($hasAv1Hw) { $true } elseif ($hasKnownPreAv1) { $false } else { $null }
+    $vp9Result = if ($hasVp9Hw) { $true } elseif ($hasKnownPreAv1) { $false } else { $null }
 
     $traps = @()
     $rec = ''
-    if (-not $hasAv1Hw -and $hasKnownPreAv1) {
-        $rec = 'None of your detected GPUs support hardware AV1 decoding (they hardware-decode VP9 and H.264). If YouTube 1080p60/4K streams stutter or drop frames on CPU, install enhanced-h264ify and check ONLY "Block AV1" so YouTube serves hardware-decoded VP9.'
+    if ($av1Result -eq $false) {
+        $rec = 'None of your detected GPUs support hardware AV1 decoding (they hardware-decode VP9/H.264). If YouTube 1080p60/4K streams stutter or drop frames on CPU, install enhanced-h264ify and check ONLY "Block AV1" so YouTube serves hardware-decoded VP9.'
         $traps += ("GPU AV1 hardware decode not detected ({0}): YouTube 1080p60/4K AV1 streams will software-decode on CPU and may drop frames. Tip: block AV1 only (keep VP9 enabled) so your GPU hardware-decodes smoothly." -f ($gpuNames -join ' + '))
     }
 
     return [ordered]@{
-        av1_hw_decode  = $hasAv1Hw
-        vp9_hw_decode  = ($hasAv1Hw -or $hasKnownPreAv1)
+        av1_hw_decode  = $av1Result
+        vp9_hw_decode  = $vp9Result
         gpus_checked   = @($gpuNames)
         recommendation = $rec
         traps          = @($traps)
@@ -306,13 +338,33 @@ function Get-SecurityHygieneCheck {
     $winRoot = if ($env:SystemRoot) { $env:SystemRoot.TrimEnd('\').ToLowerInvariant() } else { 'c:\windows' }
     $sysBinNames = @('svchost', 'lsass', 'csrss', 'smss', 'services', 'winlogon', 'explorer', 'taskhostw', 'spoolsv', 'dllhost')
     $stagingRegex = '(?i)(\\AppData\\Local\\Temp\\|\\Windows\\Temp\\|\\Users\\Public\\|\\\$Recycle\.Bin\\)'
-    $suspCmdRegex = '(?i)(-enc(odedcommand)?\s+[A-Za-z0-9+/=]{16,}|-w(indowstyle)?\s+hidden|DownloadString\s*\(|Invoke-Expression|\bIEX\s*\()'
+    # Avoid false positives on benign standalone "-WindowStyle Hidden": flag encoded commands, download-cradle/IEX, or hidden+execution combos
+    $suspCmdRegex = '(?i)(-enc(odedcommand)?\s+[A-Za-z0-9+/=]{16,}|DownloadString\s*\(|Invoke-Expression|\bIEX\s*\(|-w(indowstyle)?\s+hidden.*(http|https|download|iex|frombase64|-enc))'
+
+    function Format-RedactedIndicator {
+        param([string]$Cmd)
+        $indicators = @()
+        if ($Cmd -match '(?i)-enc(odedcommand)?\s+[A-Za-z0-9+/=]{16,}') { $indicators += 'EncodedCommand(<REDACTED-BASE64>)' }
+        if ($Cmd -match '(?i)DownloadString\s*\(') { $indicators += 'DownloadString' }
+        if ($Cmd -match '(?i)(Invoke-Expression|\bIEX\s*\()') { $indicators += 'Invoke-Expression/IEX' }
+        if ($Cmd -match '(?i)-w(indowstyle)?\s+hidden') { $indicators += 'HiddenWindow' }
+        return ($indicators -join ' + ')
+    }
 
     # 1 & 2 & 3a: Inspect running processes via Win32_Process (read-only)
     try {
         $wmiProcs = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+        $ancestorPids = @{}
+        $procMap = @{}
+        foreach ($wp in $wmiProcs) { $procMap[$wp.ProcessId] = $wp }
+        $curPid = $PID
+        for ($depth = 0; $depth -lt 6 -and $curPid -and $procMap.ContainsKey($curPid); $depth++) {
+            $ancestorPids[$curPid] = $true
+            $curPid = $procMap[$curPid].ParentProcessId
+        }
+
         foreach ($p in $wmiProcs) {
-            if ($p.ProcessId -eq $PID) { continue }
+            if ($ancestorPids.ContainsKey($p.ProcessId)) { continue }
             $pName = if ($p.Name) { $p.Name.Trim() } else { '' }
             $baseName = ($pName -replace '\.exe$', '').ToLowerInvariant()
             $exePath = if ($p.ExecutablePath) { $p.ExecutablePath.Trim() } else { '' }
@@ -348,12 +400,11 @@ function Get-SecurityHygieneCheck {
                 } catch {}
             }
 
-            # 3a. Encoded/hidden script hosts
+            # 3a. Encoded/hidden script hosts (store redacted indicator only — never leak raw tokens/base64 into shareable snapshots)
             if ($cmdLine -and $baseName -in @('powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta') -and $cmdLine -match $suspCmdRegex) {
-                $snippet = if ($cmdLine.Length -gt 160) { $cmdLine.Substring(0, 160) + '...' } else { $cmdLine }
                 $suspiciousScripts += [ordered]@{
                     source  = "process:$pName"
-                    command = (Protect-SanitizedText -Text $snippet)
+                    command = (Format-RedactedIndicator -Cmd $cmdLine)
                 }
             }
         }
@@ -363,10 +414,9 @@ function Get-SecurityHygieneCheck {
     foreach ($st in $StartupEntries) {
         $val = if ($st.PSObject.Properties['Value'] -and $st.Value) { "$($st.Value)" } else { '' }
         if ($val -and $val -match $suspCmdRegex) {
-            $snippet = if ($val.Length -gt 160) { $val.Substring(0, 160) + '...' } else { $val }
             $suspiciousScripts += [ordered]@{
                 source  = "startup:$($st.Name)"
-                command = (Protect-SanitizedText -Text $snippet)
+                command = (Format-RedactedIndicator -Cmd $val)
             }
         }
     }
@@ -380,10 +430,9 @@ function Get-SecurityHygieneCheck {
                 $args = if ($act.PSObject.Properties['Arguments']) { "$($act.Arguments)" } else { '' }
                 $combined = "$exec $args".Trim()
                 if ($combined -and $combined -match $suspCmdRegex) {
-                    $snippet = if ($combined.Length -gt 160) { $combined.Substring(0, 160) + '...' } else { $combined }
                     $suspiciousScripts += [ordered]@{
                         source  = ("task:{0}{1}" -f (Protect-SanitizedText -Text $tk.TaskPath), (Protect-SanitizedText -Text $tk.TaskName))
-                        command = (Protect-SanitizedText -Text $snippet)
+                        command = (Format-RedactedIndicator -Cmd $combined)
                     }
                 }
             }
@@ -391,15 +440,25 @@ function Get-SecurityHygieneCheck {
     } catch {}
 
     # 4. Active Antivirus & Windows Defender Health + Broad Exclusion Check
+    $hasActiveThirdPartyAv = $false
     try {
         $avProds = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
         foreach ($av in $avProds) {
-            if ($av.displayName) { $activeAvNames += $av.displayName.Trim() }
+            if (-not $av.displayName) { continue }
+            $dName = $av.displayName.Trim()
+            # Bit 0x1000 in productState indicates the AV scanner is actively enabled (filters out expired/disabled AV entries)
+            $isEnabledAv = ($null -eq $av.productState) -or ((([int]$av.productState) -band 0x1000) -ne 0)
+            if ($isEnabledAv) {
+                $activeAvNames += $dName
+                if ($dName -notmatch 'Windows Defender|Microsoft Defender') {
+                    $hasActiveThirdPartyAv = $true
+                }
+            }
         }
         $activeAvNames = @($activeAvNames | Select-Object -Unique)
     } catch {}
 
-    $hasThirdPartyAv = @($activeAvNames | Where-Object { $_ -notmatch 'Windows Defender|Microsoft Defender' }).Count -gt 0
+    $hasThirdPartyAv = $hasActiveThirdPartyAv
     $defenderState = [ordered]@{
         active_antivirus    = @($activeAvNames)
         third_party_av      = $hasThirdPartyAv

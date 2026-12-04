@@ -297,14 +297,20 @@ class TestPowerShellEngine(unittest.TestCase):
             "appx": ["Microsoft.BingNews", "Microsoft.WindowsStore"],
             "services": [
                 {"name": "DiagTrack", "display_name": "Connected User Experiences", "start_mode": "Auto", "state": "Running"},
+                {"name": "MapsBroker", "display_name": "Downloaded Maps Manager", "start_mode": "Manual", "state": "Stopped"},
                 {"name": "WinDefend", "display_name": "Microsoft Defender", "start_mode": "Auto", "state": "Running"},
             ],
-            "tasks": [{"name": "Consolidator", "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\", "state": "Ready"}],
+            "tasks": [
+                {"name": "Consolidator", "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\", "state": "Ready"},
+                {"name": "OneDrive Reporting Task-<USER-SID>", "path": "\\", "state": "Ready"},
+            ],
             "startup": [{"name": "OneDrive", "scope": "HKCU", "enabled": True}],
         }
         with tempfile.TemporaryDirectory() as td:
             snap_file = Path(td) / "synthetic.json"
+            plan_file = Path(td) / "manual-svc.plan.txt"
             snap_file.write_text(json.dumps(synthetic_snap), encoding="utf-8")
+            plan_file.write_text("service:MapsBroker\n", encoding="utf-8")
 
             res = run_ps(
                 [
@@ -324,8 +330,42 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("appx:Microsoft.BingNews", plan_lines)
             self.assertIn("service:DiagTrack", plan_lines)
             self.assertIn("task:Consolidator", plan_lines)
+            self.assertIn("task:OneDrive Reporting Task-S-1-5-21-*", plan_lines)
+            self.assertNotIn("service:MapsBroker", plan_lines)
             self.assertNotIn("appx:Microsoft.WindowsStore", plan_lines)
             self.assertNotIn("service:WinDefend", plan_lines)
+
+            # Already-Manual catalog service passed via -ProfilePath must NOT be downgraded to disable
+            man_res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-FromSnapshot",
+                    str(snap_file),
+                    "-ProfilePath",
+                    str(plan_file),
+                    "-ApplyProfile",
+                    "-DryRun",
+                    "-SkipTweaks",
+                    "-Json",
+                ]
+            )
+            self.assertEqual(man_res.returncode, 0, man_res.stderr)
+            man_payload = json.loads(man_res.stdout)
+            self.assertEqual(man_payload["counts"]["total"], 0, "Already-Manual catalog service must not fall back to disable")
+
+            # -ApplyProfile -Json without -DryRun must fail fast rather than silently skipping apply
+            bad_res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-ProfilePath",
+                    str(plan_file),
+                    "-ApplyProfile",
+                    "-Json",
+                ]
+            )
+            self.assertNotEqual(bad_res.returncode, 0, "Expected -ApplyProfile -Json without -DryRun to fail fast")
 
     def test_usb_wifi_tune_dry_run_and_doh_make_zero_changes(self) -> None:
         backups_dir = REPO_ROOT / "backups"

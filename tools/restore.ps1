@@ -174,17 +174,25 @@ foreach ($dir in $targetDirs) {
             if (-not $r.HasValue) {
                 if (Test-Path $r.Path) {
                     if ($r.Name -eq '(Default)') {
-                        Remove-Item -Path $r.Path -Force -ErrorAction SilentlyContinue
-                        $parentKey = Split-Path -Parent $r.Path
-                        if ($parentKey -and (Test-Path $parentKey)) {
-                            $pObj = Get-Item -Path $parentKey -ErrorAction SilentlyContinue
-                            if ($pObj -and $pObj.SubKeyCount -eq 0 -and $pObj.ValueCount -eq 0) {
-                                Remove-Item -Path $parentKey -Force -ErrorAction SilentlyContinue
+                        $keyExistedBefore = ($r.PSObject.Properties['KeyExisted'] -and [bool]$r.KeyExisted)
+                        $kObj = Get-Item -Path $r.Path -ErrorAction Stop
+                        if (-not $keyExistedBefore -and $kObj.SubKeyCount -eq 0 -and $kObj.ValueCount -le 1) {
+                            Remove-Item -Path $r.Path -Force -ErrorAction Stop
+                            $parentKey = Split-Path -Parent $r.Path
+                            if ($parentKey -and (Test-Path $parentKey)) {
+                                $pObj = Get-Item -Path $parentKey -ErrorAction SilentlyContinue
+                                if ($pObj -and $pObj.SubKeyCount -eq 0 -and $pObj.ValueCount -eq 0) {
+                                    Remove-Item -Path $parentKey -Force -ErrorAction SilentlyContinue
+                                }
                             }
+                            Write-RestoreLog ("  [REG] Removed added key {0}" -f $r.Path) 'Green'
+                        } else {
+                            # Key pre-existed or has sibling values/subkeys: clear only the (Default) value
+                            Remove-ItemProperty -Path $r.Path -Name '(Default)' -ErrorAction Stop
+                            Write-RestoreLog ("  [REG] Cleared added (Default) value on {0}" -f $r.Path) 'Green'
                         }
-                        Write-RestoreLog ("  [REG] Removed added key {0}" -f $r.Path) 'Green'
                     } else {
-                        Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction SilentlyContinue
+                        Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction Stop
                         Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
                     }
                 }
@@ -210,9 +218,13 @@ foreach ($dir in $targetDirs) {
         } else {
             $touchedGuids = @{}
             foreach ($p in $powerEntries) {
-                powercfg /setacvalueindex $p.SchemeGuid $p.Subgroup $p.Setting $p.PreviousACValue | Out-Null
-                $touchedGuids[$p.SchemeGuid] = $true
-                Write-RestoreLog ("  [POWER] Restored {0}/{1} AC={2}" -f $p.Subgroup, $p.Setting, $p.PreviousACValue) 'Green'
+                $pcOut = powercfg /setacvalueindex $p.SchemeGuid $p.Subgroup $p.Setting $p.PreviousACValue 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    Write-RestoreLog ("  [WARN] Could not restore {0}/{1}: {2}" -f $p.Subgroup, $p.Setting, $pcOut) 'Yellow'
+                } else {
+                    $touchedGuids[$p.SchemeGuid] = $true
+                    Write-RestoreLog ("  [POWER] Restored {0}/{1} AC={2}" -f $p.Subgroup, $p.Setting, $p.PreviousACValue) 'Green'
+                }
             }
             foreach ($g in $touchedGuids.Keys) { powercfg /setactive $g | Out-Null }
         }
@@ -308,13 +320,14 @@ foreach ($dir in $targetDirs) {
                                     Set-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -DohTemplate $dh.DohTemplate -AutoUpgrade ([bool]$dh.AutoUpgrade) -AllowFallbackToUdp ([bool]$dh.AllowFallbackToUdp) -ErrorAction Stop
                                     Write-RestoreLog ("  [DOH] Restored DoH {0} (AutoUpgrade={1})" -f $dh.ServerAddress, $dh.AutoUpgrade) 'Green'
                                 } else {
-                                    Remove-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -ErrorAction SilentlyContinue
+                                    Remove-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -ErrorAction Stop
                                     Write-RestoreLog ("  [DOH] Removed added DoH entry {0}" -f $dh.ServerAddress) 'Green'
                                 }
                             } catch {
                                 Write-RestoreLog ("  [WARN] Could not restore DoH {0}: {1}" -f $dh.ServerAddress, $_.Exception.Message) 'Yellow'
                             }
                         }
+                        Clear-DnsClientCache -ErrorAction SilentlyContinue
                     }
                 }
 

@@ -207,22 +207,31 @@ function Read-JsonArray {
     return @($raw | ConvertFrom-Json)
 }
 
+function Read-HostTrimmed {
+    param([Parameter(Mandatory = $true)][string]$Prompt)
+    $raw = Read-Host $Prompt
+    if ($null -eq $raw) { return '' }
+    return $raw.Trim()
+}
+
 function Get-RegValueState {
     param([string]$Path, [string]$Name)
-    if (Test-Path $Path) {
+    $keyExists = Test-Path $Path
+    if ($keyExists) {
         try {
             $item = Get-Item -Path $Path -ErrorAction Stop
             $lookupName = if ($Name -eq '(Default)') { '' } else { $Name }
             if ($item.GetValueNames() -contains $lookupName) {
                 return [PSCustomObject]@{
-                    HasValue = $true
-                    Value    = $item.GetValue($lookupName)
-                    Type     = $item.GetValueKind($lookupName).ToString()
+                    KeyExisted = $true
+                    HasValue   = $true
+                    Value      = $item.GetValue($lookupName)
+                    Type       = $item.GetValueKind($lookupName).ToString()
                 }
             }
         } catch {}
     }
-    return [PSCustomObject]@{ HasValue = $false; Value = $null; Type = $null }
+    return [PSCustomObject]@{ KeyExisted = $keyExists; HasValue = $false; Value = $null; Type = $null }
 }
 
 function Get-ActivePowerPlan {

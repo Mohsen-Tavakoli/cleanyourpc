@@ -10,6 +10,15 @@
       - Double-enforced catalog/protected.json guardrails, backups, and 1-click rollback.
 #>
 
+function ConvertTo-LiveTargetPattern {
+    param([string]$Target)
+    if (-not $Target) { return '' }
+    $p = $Target.Replace('<USER-SID>', 'S-1-5-21-*')
+    $p = $p.Replace('<USER>', '*')
+    $p = $p.Replace('<PC>', '*')
+    return $p
+}
+
 function Parse-ProfileTargets {
     param(
         [Parameter(Mandatory = $true)][string]$ProfilePath,
@@ -166,7 +175,8 @@ function Get-TargetedInventory {
     if ($needAppx) {
         $seen = @{}
         foreach ($pat in ($appxPats | Select-Object -Unique)) {
-            $found = @(Get-AppxPackage -Name $pat -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework })
+            $livePat = ConvertTo-LiveTargetPattern -Target $pat
+            $found = @(Get-AppxPackage -Name $livePat -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework })
             foreach ($pkg in $found) {
                 $k = $pkg.PackageFullName.ToLowerInvariant()
                 if (-not $seen.ContainsKey($k)) { $seen[$k] = $true; $appx += $pkg }
@@ -176,7 +186,7 @@ function Get-TargetedInventory {
 
     $svcs = @()
     if ($needService) {
-        $hasWildcard = @($svcPats | Where-Object { $_ -match '[\*\?]' }).Count -gt 0
+        $hasWildcard = @($svcPats | Where-Object { (ConvertTo-LiveTargetPattern -Target $_) -match '[\*\?]' }).Count -gt 0
         if ($hasWildcard) {
             $svcs = Get-LiveServicesInventory
         } else {
@@ -208,7 +218,8 @@ function Get-TargetedInventory {
     if ($needTask) {
         $seenT = @{}
         foreach ($pat in ($taskPats | Select-Object -Unique)) {
-            $foundT = @(Get-ScheduledTask -TaskName $pat -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' })
+            $livePat = ConvertTo-LiveTargetPattern -Target $pat
+            $foundT = @(Get-ScheduledTask -TaskName $livePat -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' })
             foreach ($tk in $foundT) {
                 $k = ("$($tk.TaskPath)$($tk.TaskName)").ToLowerInvariant()
                 if (-not $seenT.ContainsKey($k)) { $seenT[$k] = $true; $tasks += $tk }
@@ -343,15 +354,32 @@ function Find-ActionableItems {
 
     $detected = @()
     $seenTargetKeys = @{}
+    $catalogHandledTargets = @{}
     $catalogMatchedAppx = @{}
     $catalogMatchedStartup = @{}
     $runtimeBlocked = @()
 
     # --- 1. Match Catalog Bloat Items ---
     foreach ($cat in $CatalogItems) {
+        if ($cat.os -and ($cat.os -notcontains $OsTag)) { continue }
+
+        # Pre-register catalog-managed targets (including already-Manual services and tier-filtered items)
+        # so Section 3b never falls back and downgrades an already-compliant Manual service to 'disable'.
+        if ($cat.type -eq 'service') {
+            $preSvcAction = if ($cat.PSObject.Properties['service_action'] -and $cat.service_action) { $cat.service_action.ToLower() } else { 'disable' }
+            foreach ($sv in $installedSvcs) {
+                if ($sv.Name -like $cat.pattern) {
+                    if ($preSvcAction -eq 'manual' -and $sv.StartMode -notin @('Auto', 'Automatic')) {
+                        $catalogHandledTargets[('service:' + $sv.Name.ToLower())] = $true
+                    } elseif (($Tier -eq 'Safe' -and $cat.tier -ne 'safe') -or ($Tier -eq 'Optional' -and $cat.tier -ne 'optional')) {
+                        $catalogHandledTargets[('service:' + $sv.Name.ToLower())] = $true
+                    }
+                }
+            }
+        }
+
         if ($Tier -eq 'Safe' -and $cat.tier -ne 'safe') { continue }
         if ($Tier -eq 'Optional' -and $cat.tier -ne 'optional') { continue }
-        if ($cat.os -and ($cat.os -notcontains $OsTag)) { continue }
 
         $matchesFound = @()
         switch ($cat.type) {
@@ -396,7 +424,8 @@ function Find-ActionableItems {
                 $inProfile = $false
                 foreach ($pt in $ProfileTargets) {
                     $parts = $pt.Split(':', 2)
-                    if ($parts[0] -eq $cat.type -and ($m.Target.ToLower() -like $parts[1])) {
+                    $livePat = (ConvertTo-LiveTargetPattern -Target $parts[1]).ToLower()
+                    if ($parts[0] -eq $cat.type -and ($m.Target.ToLower() -like $livePat)) {
                         $inProfile = $true; break
                     }
                 }
@@ -545,7 +574,7 @@ function Find-ActionableItems {
         foreach ($pt in $ProfileTargets) {
             $parts = $pt.Split(':', 2)
             $pType = $parts[0]
-            $pPat  = $parts[1]
+            $pPat  = (ConvertTo-LiveTargetPattern -Target $parts[1]).ToLower()
             if ($pType -eq 'tweak') { continue }
 
             $extraMatches = @()
@@ -556,13 +585,15 @@ function Find-ActionableItems {
                     })
                 }
                 'service' {
-                    $extraMatches = @($installedSvcs | Where-Object { $_.Name.ToLower() -like $pPat } | ForEach-Object {
+                    $extraMatches = @($installedSvcs | Where-Object {
+                        ($_.Name.ToLower() -like $pPat) -and (-not $catalogHandledTargets.ContainsKey(('service:' + $_.Name.ToLower())))
+                    } | ForEach-Object {
                         [PSCustomObject]@{ Target = $_.Name; Detail = ("{0} [{1}/{2}]" -f $_.DisplayName, $_.StartMode, $_.State); Extra = $_; NeedsAdmin = $true }
                     })
                 }
                 'task' {
                     $extraMatches = @($installedTasks | Where-Object { $_.TaskName.ToLower() -like $pPat } | ForEach-Object {
-                        [PSCustomObject]@{ Target = $_.TaskName; Detail = ("{0}{1} [{2}]" -f $_.TaskPath, $_.TaskName, $_.State); Extra = $_; NeedsAdmin = $true }
+                        [PSCustomObject]@{ Target = $_.TaskName; Detail = ("{0}{1} [{2}]" -f $_.TaskPath, $_.TaskName, $_.State); Extra = $_ }
                     })
                 }
                 'startup' {
@@ -626,22 +657,47 @@ function Resolve-SnapshotSelectionsForApply {
         $liveExtra = $null
         switch ($s.Type) {
             'appx' {
-                $liveExtra = Get-AppxPackage -Name $s.Target -ErrorAction SilentlyContinue | Select-Object -First 1
+                $livePat = ConvertTo-LiveTargetPattern -Target $s.Target
+                $liveExtra = Get-AppxPackage -Name $livePat -ErrorAction SilentlyContinue | Select-Object -First 1
             }
             'service' {
                 $esc = $s.Target.Replace("'", "''")
                 try { $liveExtra = Get-CimInstance Win32_Service -Filter "Name='$esc'" -ErrorAction Stop | Select-Object -First 1 } catch {}
+                if (-not $liveExtra) {
+                    try {
+                        $gs = Get-Service -Name $s.Target -ErrorAction Stop | Select-Object -First 1
+                        if ($gs) {
+                            $liveExtra = [PSCustomObject]@{ Name = $gs.Name; DisplayName = $gs.DisplayName; StartMode = $gs.StartType.ToString(); State = $gs.Status.ToString() }
+                        }
+                    } catch {}
+                }
+                if ($liveExtra) {
+                    if ($liveExtra.StartMode -eq 'Disabled') { $liveExtra = $null }
+                    elseif ($s.PSObject.Properties['ServiceAction'] -and $s.ServiceAction -eq 'manual' -and $liveExtra.StartMode -notin @('Auto', 'Automatic')) {
+                        $liveExtra = $null
+                    }
+                }
             }
             'task' {
-                $liveExtra = Get-ScheduledTask -TaskName $s.Target -ErrorAction SilentlyContinue | Select-Object -First 1
+                $liveNamePat = ConvertTo-LiveTargetPattern -Target $s.Target
+                $wantPathPat = if ($s.Extra.PSObject.Properties['TaskPath'] -and $s.Extra.TaskPath) { ConvertTo-LiveTargetPattern -Target $s.Extra.TaskPath } else { '*' }
+                $liveExtra = Get-ScheduledTask -TaskName $liveNamePat -ErrorAction SilentlyContinue | Where-Object {
+                    $_.State -ne 'Disabled' -and $_.TaskPath -like $wantPathPat
+                } | Select-Object -First 1
+                if ($liveExtra) { $s.Target = $liveExtra.TaskName }
             }
             'startup' {
-                $liveExtra = Get-LiveStartupEntries | Where-Object { $_.Name -eq $s.Target } | Select-Object -First 1
+                $wantPath = if ($s.Extra.PSObject.Properties['Path']) { $s.Extra.Path } else { $null }
+                $liveExtra = Get-LiveStartupEntries | Where-Object {
+                    $_.Name -eq $s.Target -and (-not $wantPath -or $_.Path -eq $wantPath)
+                } | Select-Object -First 1
             }
         }
         if ($liveExtra) {
             $s.Extra = $liveExtra
             $resolved += $s
+        } else {
+            Write-Host ("  [SKIP-STALE] {0}:{1} is no longer active on this PC since the snapshot was taken." -f $s.Type, $s.Target) -ForegroundColor DarkGray
         }
     }
     return @($resolved)
@@ -659,7 +715,8 @@ function Export-CleanYourPCPlan {
         ""
     )
     foreach ($s in $Selected) {
-        $lines += ("{0}:{1}  # {2}" -f $s.Type, $s.Target, $s.Name)
+        $liveTarget = ConvertTo-LiveTargetPattern -Target $s.Target
+        $lines += ("{0}:{1}  # {2}" -f $s.Type, $liveTarget, $s.Name)
     }
     Write-Utf8NoBomFile -Path $Path -Content (($lines -join "`n") + "`n")
 }
@@ -722,11 +779,12 @@ function Invoke-CleanYourPCBackupAndApply {
                 if ($s.Extra.Kind -eq 'registry') {
                     foreach ($act in $s.Extra.Actions) {
                         $regBackup += [ordered]@{
-                            Path     = $act.Path
-                            Name     = $act.Name
-                            HasValue = $act.Previous.HasValue
-                            Value    = $act.Previous.Value
-                            Type     = $act.Previous.Type
+                            Path       = $act.Path
+                            Name       = $act.Name
+                            KeyExisted = if ($act.Previous.PSObject.Properties['KeyExisted']) { [bool]$act.Previous.KeyExisted } else { [bool]$act.Previous.HasValue }
+                            HasValue   = $act.Previous.HasValue
+                            Value      = $act.Previous.Value
+                            Type       = $act.Previous.Type
                         }
                     }
                 } elseif ($s.Extra.Kind -eq 'power_ac') {
@@ -764,7 +822,7 @@ function Invoke-CleanYourPCBackupAndApply {
     if ($IsAdmin) {
         $wantRp = $CreateRestorePoint
         if (-not $ApplyProfile -and -not $wantRp) {
-            $rpAns = (Read-Host "Also create a native Windows System Restore Point before applying? [y/N]").Trim().ToLower()
+            $rpAns = (Read-HostTrimmed -Prompt "Also create a native Windows System Restore Point before applying? [y/N]").ToLower()
             if ($rpAns -eq 'y' -or $rpAns -eq 'yes') { $wantRp = $true }
         }
         if ($wantRp) {
@@ -867,8 +925,10 @@ function Invoke-CleanYourPCBackupAndApply {
                         Write-CleanYourPCLog -Path $LogFile -Message ("[OK] Applied tweak:{0}" -f $s.Target)
                         $applied++
                     } elseif ($s.Extra.Kind -eq 'power_ac') {
-                        powercfg /setacvalueindex $s.Extra.SchemeGuid $s.Extra.Subgroup $s.Extra.Setting $s.Extra.NewACValue | Out-Null
-                        powercfg /setactive $s.Extra.SchemeGuid | Out-Null
+                        $pcOut = powercfg /setacvalueindex $s.Extra.SchemeGuid $s.Extra.Subgroup $s.Extra.Setting $s.Extra.NewACValue 2>&1
+                        if ($LASTEXITCODE -ne 0) { throw "powercfg /setacvalueindex failed ($LASTEXITCODE): $pcOut" }
+                        $actOut = powercfg /setactive $s.Extra.SchemeGuid 2>&1
+                        if ($LASTEXITCODE -ne 0) { throw "powercfg /setactive failed ($LASTEXITCODE): $actOut" }
                         Write-Host ("  [OK] Applied AC Power Fix: {0} ({1} -> {2})" -f $s.Name, $s.Extra.PreviousACValue, $s.Extra.NewACValue) -ForegroundColor Green
                         Write-CleanYourPCLog -Path $LogFile -Message ("[OK] Applied tweak:{0} (AC {1} -> {2})" -f $s.Target, $s.Extra.PreviousACValue, $s.Extra.NewACValue)
                         $applied++

@@ -92,7 +92,7 @@ Before updating **GPU, Wi-Fi, Bluetooth, or Chipset** drivers, always take a 2-l
 
 ---
 
-## 7. DNS Latency Benchmarking, Native Windows 11 DoH & YouTube AV1 Stutter
+## 6. DNS Latency Benchmarking, Native Windows 11 DoH & YouTube AV1 Stutter
 
 ### DNS Resolver Peering Matters (`-BenchmarkDns` + `-EnableDoH`)
 - Even on the same ISP, one public DNS resolver can have local edge peering (`10–15 ms`) while another spikes to `300–500+ ms`.

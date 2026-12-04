@@ -72,6 +72,11 @@ if ($ApplyProfile -and -not $ProfilePath) {
     exit 2
 }
 
+if ($Json -and -not $NonInteractive -and -not $DryRun) {
+    Write-Error "-Json is a read-only preview output mode. Combine -Json with -NonInteractive or -DryRun (cannot combine -Json with live -ApplyProfile)."
+    exit 2
+}
+
 $ErrorActionPreference = 'Continue'
 $isAdmin = Test-IsAdministrator
 
@@ -191,8 +196,9 @@ if ($Json) {
             optional = $optCount
         }
         items                 = @($detected | ForEach-Object {
+            $safePlanTarget = ConvertTo-LiveTargetPattern -Target $_.Target
             [ordered]@{
-                plan_line      = "$($_.Type):$($_.Target)"
+                plan_line      = "$($_.Type):$safePlanTarget"
                 type           = $_.Type
                 target         = $_.Target
                 name           = $_.Name
@@ -281,7 +287,7 @@ if ($ApplyProfile) {
         $verb = if ($item.Type -eq 'tweak') { '[D]o/Apply' } elseif ($item.PSObject.Properties['ServiceAction'] -and $item.ServiceAction -eq 'manual') { '[D]o (Set Manual)' } else { '[D]isable' }
         $decided = $false
         while (-not $decided) {
-            $ans = (Read-Host "  Action? $verb / [K]eep (Enter) / [I]nfo / [A]ll Safe / [S]kip cat / [H]elp / [Q]uit").Trim().ToLower()
+            $ans = (Read-HostTrimmed -Prompt "  Action? $verb / [K]eep (Enter) / [I]nfo / [A]ll Safe / [S]kip cat / [H]elp / [Q]uit").ToLower()
             switch ($ans) {
                 ''  { $decided = $true }
                 'k' { $decided = $true }
@@ -350,14 +356,13 @@ if ($DryRun) {
     $proceedToApply = $false
     if (-not $ApplyProfile) {
         Write-Host ""
-        $nextChoice = (Read-Host "[DRY-RUN] Next? [Enter] Finish (zero changes) / [S]ave plan file / type APPLY to back up & apply now").Trim()
+        $nextChoice = Read-HostTrimmed -Prompt "[DRY-RUN] Next? [Enter] Finish (zero changes) / [S]ave plan file / type APPLY to back up & apply now"
         if ($nextChoice -ieq 's') {
             $planOut = Join-Path (Resolve-WritableDir -PreferredPath $RepoRoot -FallbackLeaf 'plans' -Quiet) ("plan-{0}.plan.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
             Export-CleanYourPCPlan -Path $planOut -Selected $selected
             Write-Host ("[SAVED] Reusable plan written to: {0}" -f $planOut) -ForegroundColor Cyan
             Write-Host ("        Apply later without rescanning: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath `"{0}`" -ApplyProfile" -f $planOut) -ForegroundColor DarkGray
         } elseif ($nextChoice -ceq 'APPLY') {
-            # Filter out Admin items if current shell is not elevated
             $eligible = @()
             foreach ($s in $selected) {
                 if ($s.NeedsAdmin -and -not $isAdmin) {
@@ -367,7 +372,10 @@ if ($DryRun) {
                 }
             }
             $selected = $eligible
-            if ($selected.Count -gt 0) { $proceedToApply = $true }
+            if ($selected.Count -gt 0) {
+                $proceedToApply = $true
+                $modeLabel = 'DRY-RUN -> APPLY (With Auto-Backup)'
+            }
         }
     }
 
@@ -384,7 +392,7 @@ if ($DryRun) {
 
 if (-not $ApplyProfile) {
     Write-Host ""
-    $confirm = (Read-Host "Type YES to create an automatic backup first and apply these changes (anything else cancels)").Trim()
+    $confirm = Read-HostTrimmed -Prompt "Type YES to create an automatic backup first and apply these changes (anything else cancels)"
     if ($confirm -ne 'YES') {
         Write-CleanYourPCLog -Path $script:ActiveLogFile -Message "User cancelled before backup/apply."
         Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow

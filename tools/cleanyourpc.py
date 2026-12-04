@@ -161,7 +161,10 @@ def cmd_report(args: argparse.Namespace) -> int:
         score_info = compute_health_score(after if after is not None else snap)
         print(f"Saved offline HTML health scorecard to: {out_path} (Score: {score_info['score']}/100 - {score_info['grade']})")
     else:
-        print(html_doc)
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write((html_doc + "\n").encode("utf-8"))
+        else:
+            print(html_doc)
     return 0
 
 

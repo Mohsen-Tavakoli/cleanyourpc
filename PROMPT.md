@@ -13,10 +13,11 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
 > **Windows Shell Note:** Always invoke PowerShell scripts with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...` so fresh Windows PCs with default `Restricted` ExecutionPolicy work on the first try. **Zero Python is required on Windows** (avoid calling `python3` on stock Windows, where it opens the Microsoft Store stub) — both `audit.ps1` and `cleanyourpc.ps1` emit structured JSON natively via `-Json`.
 
 ### 1. Single-Pass Read-Only Audit & Discovery (No Redundant Re-Scans!)
-- **Step 1a — Capture one read-only snapshot** (hardware, Modern Standby S0ix status, SSD SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, driver age, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomalies, and performance traps):
+- **Step 1a — Capture one read-only snapshot** (prints a concise ~60-line summary while saving the complete sanitized JSON to disk — hardware, Modern Standby S0ix status, SSD SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, driver age, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomalies, and performance traps; add `-Json` only if you want the full JSON streamed to stdout):
   ```powershell
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json -Json
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json
   ```
+  *(Note: if `storage_health.requires_admin` or `battery_health.requires_admin` is `true` on a non-Admin run, tell the user SMART wear % / battery mWh requires running elevated rather than reporting those sensors as absent.)*
 - **Step 1b — Match against `catalog/` & `tweaks.json` by reusing that snapshot** (instant, zero OS re-scan, machine-readable JSON):
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json
@@ -70,7 +71,10 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
 - **GPU Undervolting:** Never auto-edit MSI Afterburner configs. Follow `docs/GPU-UNDERVOLT.md` and use read-only `nvidia-smi`.
 
 ### 5. Verify & Optional Offline HTML Scorecard / Community Profile
-- After rebooting, capture an after snapshot (`.\tools\audit.ps1 -OutFile .\snapshots\after.json`).
+- After rebooting, capture an after snapshot:
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\after.json
+  ```
 - If Python 3 is installed, generate a Before vs. After Markdown summary and offline HTML scorecard:
   ```powershell
   python .\tools\cleanyourpc.py compare .\snapshots\before.json .\snapshots\after.json --markdown

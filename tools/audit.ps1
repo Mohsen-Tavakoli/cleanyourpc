@@ -176,9 +176,10 @@ $startupLabel = if ($disabledStartupCount -gt 0) {
 Write-AuditLine ("  Counts   : {0} running services | {1} non-framework Store apps | {2}" -f $runningSvcCount, $appxAll.Count, $startupLabel)
 
 # --- 3. Hardware Wear (SSD SMART + Battery) & GPU Video Codec Advisory ---
+$cpuNameStr    = if ($cpu -and $cpu.Name) { $cpu.Name.Trim() } else { '' }
 $storageHealth = Get-StorageSmartHealth -IsAdmin $isAdmin
 $batteryHealth = Get-LaptopBatteryHealth -IsAdmin $isAdmin
-$gpuCodec      = Get-GpuCodecAdvisory -GpuRecords $gpuRecords
+$gpuCodec      = Get-GpuCodecAdvisory -GpuRecords $gpuRecords -CpuName $cpuNameStr
 
 Write-AuditLine ""
 Write-AuditLine "--- Hardware Wear & Video Decode Health (100% Offline) ---" 'Yellow'
@@ -192,9 +193,9 @@ if ($storageHealth.disks.Count -eq 0) {
         $col = if ($dk.health_status -ne 'Healthy' -or ($null -ne $dk.wear_pct -and $dk.wear_pct -ge 80)) { 'Yellow' } else { 'Gray' }
         Write-AuditLine ("  [Disk]    {0} ({1}, {2} GB) | {3} | {4} | {5} | {6}" -f $dk.friendly_name, $dk.media_type, $dk.size_gb, $dk.health_status, $wearTxt, $tempTxt, $errTxt) $col
     }
-    if ($storageHealth.requires_admin) {
-        Write-AuditLine "            Tip: Run CleanYourPC.bat as Administrator to read SSD wear %, temp & SMART error counters." 'DarkGray'
-    }
+}
+if ($storageHealth.requires_admin) {
+    Write-AuditLine "            Tip: Run CleanYourPC.bat as Administrator to read SSD wear %, temp & SMART error counters." 'DarkGray'
 }
 if ($batteryHealth.present) {
     if ($null -ne $batteryHealth.health_pct) {
@@ -487,7 +488,7 @@ try {
         $_.ProviderName -match 'Netwtw|rtwlane|mtkwl|Qcamain|QcaWlan|athr|Killer'
     })
     $wifiCrashCount = $sysEvents.Count
-    $wlanEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = @(4003, 10002); StartTime = $since7d } -MaxEvents 25 -ErrorAction SilentlyContinue)
+    $wlanEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WLAN-AutoConfig'; Id = @(4003, 10002); StartTime = $since7d } -MaxEvents 25 -ErrorAction SilentlyContinue)
     $wifiRecoveryCount = $wlanEvents.Count
 } catch {}
 

@@ -128,13 +128,18 @@ function Invoke-DnsLatencyBenchmark {
 function Get-DohBackupEntries {
     param([string[]]$Servers)
     $entries = @()
-    if (-not (Get-Command Get-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) { return @() }
+    if (-not (Get-Command Get-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) {
+        return [PSCustomObject]@{ Ok = $false; Entries = @(); Error = 'Get-DnsClientDohServerAddress cmdlet unavailable' }
+    }
     $existingMap = @{}
     try {
         foreach ($row in @(Get-DnsClientDohServerAddress -ErrorAction Stop)) {
             if ($row.ServerAddress) { $existingMap[$row.ServerAddress.ToLowerInvariant()] = $row }
         }
-    } catch {}
+    } catch {
+        # Never fabricate Existed=$false on read error (would delete built-in Win11 DoH templates on rollback)
+        return [PSCustomObject]@{ Ok = $false; Entries = @(); Error = $_.Exception.Message }
+    }
     foreach ($srv in $Servers) {
         if (-not $srv) { continue }
         $k = $srv.ToLowerInvariant()
@@ -157,7 +162,7 @@ function Get-DohBackupEntries {
             }
         }
     }
-    return @($entries)
+    return [PSCustomObject]@{ Ok = $true; Entries = @($entries); Error = $null }
 }
 
 function Get-AdapterDnsState {
@@ -436,7 +441,7 @@ if (-not $isAdmin) {
 
 if (-not $Apply) {
     Write-Host ""
-    $confirm = (Read-Host "Type YES to save an automatic backup and apply these USB/Wi-Fi changes (anything else cancels)").Trim()
+    $confirm = Read-HostTrimmed -Prompt "Type YES to save an automatic backup and apply these USB/Wi-Fi changes (anything else cancels)"
     if ($confirm -ne 'YES') {
         Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow
         exit 0
@@ -453,6 +458,12 @@ $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -Fall
 $logFile = Get-UniquePath -BasePath (Join-Path $logsDir "usb-wifi-tune-$stamp") -Extension '.log'
 Write-CleanYourPCLog -Path $logFile -Message ("=== CleanYourPC USB/Wi-Fi Tuner v{0} | Changes={1} ===" -f $CleanYourPCVersion, $totalChanges)
 
+$dohBackupResult = if ($plannedDohServers.Count -gt 0) { Get-DohBackupEntries -Servers $plannedDohServers } else { [PSCustomObject]@{ Ok = $true; Entries = @(); Error = $null } }
+if ($plannedDohServers.Count -gt 0 -and -not $dohBackupResult.Ok) {
+    Write-Host ("  [WARN] Could not back up existing DoH state ({0}); skipping DoH changes to preserve safe rollback." -f $dohBackupResult.Error) -ForegroundColor Yellow
+    $plannedDohServers = @()
+}
+
 $usbWifiBackup = [ordered]@{
     version       = $CleanYourPCVersion
     created_at    = (Get-Date -Format 'o')
@@ -466,7 +477,7 @@ $usbWifiBackup = [ordered]@{
         [ordered]@{ AdapterName = $_.AdapterName; RegistryKeyword = $_.RegistryKeyword; DisplayName = $_.DisplayName; PreviousValue = $_.PreviousValue }
     })
     dns           = if ($plannedDns) { $plannedDns.PreviousState } else { $null }
-    doh_before    = if ($plannedDohServers.Count -gt 0) { @(Get-DohBackupEntries -Servers $plannedDohServers) } else { @() }
+    doh_before    = @($dohBackupResult.Entries)
 }
 
 $manifestItems = @()
@@ -555,6 +566,8 @@ if ($plannedDns) {
 }
 
 if ($plannedDohServers.Count -gt 0) {
+    $dohOkCount = 0
+    $dohErrCount = 0
     foreach ($srv in $plannedDohServers) {
         $tmpl = $script:DohTemplateMap[$srv.ToLowerInvariant()]
         if (-not $tmpl) { continue }
@@ -565,15 +578,17 @@ if ($plannedDohServers.Count -gt 0) {
             } else {
                 Add-DnsClientDohServerAddress -ServerAddress $srv -DohTemplate $tmpl -AutoUpgrade $true -AllowFallbackToUdp $true -ErrorAction Stop
             }
-            $applied++
+            $dohOkCount++
             Write-Host ("  [OK] Enabled native Win11 DoH AutoUpgrade for {0}" -f $srv) -ForegroundColor Green
             Write-CleanYourPCLog -Path $logFile -Message ("[OK] Enabled DoH AutoUpgrade: {0}" -f $srv)
         } catch {
-            $failed++
+            $dohErrCount++
             Write-Host ("  [WARN] Could not enable DoH for {0}: {1}" -f $srv, $_.Exception.Message) -ForegroundColor Yellow
             Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed DoH {0}: {1}" -f $srv, $_.Exception.Message)
         }
     }
+    if ($dohOkCount -gt 0) { $applied++ }
+    if ($dohErrCount -gt 0) { $failed++ }
     Clear-DnsClientCache -ErrorAction SilentlyContinue
 }
 

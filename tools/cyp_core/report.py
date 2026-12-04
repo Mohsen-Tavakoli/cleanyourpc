@@ -20,15 +20,26 @@ def compute_health_score(snapshot: dict[str, Any]) -> dict[str, Any]:
     score = 100
     deductions: list[str] = []
 
-    # Separate informational advisories (HDMI cable / AV1 decode / already-scored categories) from active traps
+    # Exclude advisories and traps already scored in dedicated categories below to prevent double-deduction
     traps = snapshot.get("traps") or []
-    advisory_prefixes = (
+    already_scored_prefixes = (
         "GPU AV1 hardware decode",
         "External monitor detected over HDMI",
         "[SECURITY HYGIENE]",
         "Detected ",
+        "Laptop battery health is degraded",
+        "Storage disk '",
+        "SSD '",
+        "GPU driver for '",
+        "Wi-Fi driver '",
+        "Bluetooth driver '",
+        "Chipset driver '",
     )
-    active_traps = [t for t in traps if not any(str(t).startswith(p) for p in advisory_prefixes)]
+    active_traps = [
+        t for t in traps
+        if not any(str(t).startswith(p) for p in already_scored_prefixes)
+        and "present hardware device(s) have a Windows error" not in str(t)
+    ]
     if active_traps:
         pen = min(len(active_traps) * 4, 20)
         score -= pen
@@ -48,16 +59,21 @@ def compute_health_score(snapshot: dict[str, Any]) -> dict[str, Any]:
         deductions.append(f"-{pen} ({len(aging)} aging driver(s))")
 
     storage = snapshot.get("storage_health") or {}
+    unhealthy_disk = False
+    high_wear_pct: int | float | None = None
     for dk in storage.get("disks") or []:
         if str(dk.get("health_status", "Healthy")) != "Healthy":
-            score -= 20
-            deductions.append("-20 (unhealthy storage disk)")
-            break
+            unhealthy_disk = True
         wear = dk.get("wear_pct")
-        if isinstance(wear, (int, float)) and wear >= 80:
-            score -= 10
-            deductions.append(f"-10 (SSD wear {wear}%)")
-            break
+        if isinstance(wear, (int, float)) and not isinstance(wear, bool) and wear >= 80:
+            if high_wear_pct is None or wear > high_wear_pct:
+                high_wear_pct = wear
+    if unhealthy_disk:
+        score -= 20
+        deductions.append("-20 (unhealthy storage disk)")
+    elif high_wear_pct is not None:
+        score -= 10
+        deductions.append(f"-10 (SSD wear {high_wear_pct}%)")
 
     battery = snapshot.get("battery_health") or {}
     hpct = battery.get("health_pct")
@@ -189,10 +205,11 @@ def render_html_report(
 
     bat_html = ""
     if battery.get("present"):
-        if battery.get("health_pct") is not None:
-            bcls = "ok" if float(battery["health_pct"]) >= 70 else "warn"
+        hpct = battery.get("health_pct")
+        if isinstance(hpct, (int, float)) and not isinstance(hpct, bool):
+            bcls = "ok" if float(hpct) >= 70 else "warn"
             bat_html = (
-                f"<p><strong>Laptop Battery:</strong> <span class='pill {bcls}'>{_esc(battery['health_pct'])}% health</span> "
+                f"<p><strong>Laptop Battery:</strong> <span class='pill {bcls}'>{_esc(hpct)}% health</span> "
                 f"({_esc(battery.get('full_charge_capacity_mwh'))} / {_esc(battery.get('design_capacity_mwh'))} mWh, "
                 f"Charge: {_esc(battery.get('charge_pct'))}%)</p>"
             )
@@ -244,7 +261,24 @@ def render_html_report(
         f"<li><code>{_esc(p.get('name'))}</code> — {_esc(p.get('cpu_sec'))}s CPU ({_esc(p.get('ram_mb'))} MB)</li>"
         for p in (proc_sum.get("top_cpu") or [])
     )
-    av_list = ", ".join((sec.get("defender") or {}).get("active_antivirus") or []) or "Not reported"
+    raw_av = (sec.get("defender") or {}).get("active_antivirus")
+    if isinstance(raw_av, str):
+        av_list = raw_av.strip() or "Not reported"
+    elif isinstance(raw_av, list):
+        av_list = ", ".join(str(x) for x in raw_av if x) or "Not reported"
+    else:
+        av_list = "Not reported"
+
+    # Legacy v1 snapshot metric fallbacks when metrics block is absent
+    running_svcs_val = metrics.get("running_services")
+    if running_svcs_val is None:
+        running_svcs_val = sum(1 for s in (active.get("services") or []) if s and str(s.get("state", "")).lower() == "running")
+    appx_cnt_val = metrics.get("appx_count")
+    if appx_cnt_val is None:
+        appx_cnt_val = len(active.get("appx") or [])
+    startup_cnt_val = metrics.get("startup_count")
+    if startup_cnt_val is None:
+        startup_cnt_val = sum(1 for r in (active.get("startup") or []) if r and r.get("enabled", True) is not False)
     sec_alerts = int(sec.get("alert_count") or 0)
     sec_cls = "ok" if sec_alerts == 0 else "bad"
     sec_details = []
@@ -332,9 +366,9 @@ def render_html_report(
   <div class="grid">
     <div class="stat"><div class="label">Idle Free RAM</div><div class="val">{_esc(metrics.get('ram_free_gb'))} / {_esc(metrics.get('ram_total_gb', hw.get('ram_gb')))} GB</div></div>
     <div class="stat"><div class="label">C: Free Space</div><div class="val">{_esc(metrics.get('c_free_gb'))} GB ({_esc(metrics.get('c_free_pct'))}%)</div></div>
-    <div class="stat"><div class="label">Running Services</div><div class="val">{_esc(metrics.get('running_services'))}</div></div>
-    <div class="stat"><div class="label">Store Apps (Appx)</div><div class="val">{_esc(metrics.get('appx_count'))}</div></div>
-    <div class="stat"><div class="label">Active Startups</div><div class="val">{_esc(metrics.get('startup_count'))}</div></div>
+    <div class="stat"><div class="label">Running Services</div><div class="val">{_esc(running_svcs_val)}</div></div>
+    <div class="stat"><div class="label">Store Apps (Appx)</div><div class="val">{_esc(appx_cnt_val)}</div></div>
+    <div class="stat"><div class="label">Active Startups</div><div class="val">{_esc(startup_cnt_val)}</div></div>
   </div>
 
   {compare_html}

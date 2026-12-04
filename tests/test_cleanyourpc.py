@@ -50,13 +50,17 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/cleanup-storage.ps1",
             "tools/driver-backup.ps1",
             "tools/usb-wifi-tune.ps1",
+            "tools/system-repair.ps1",
             "tools/lib/common.ps1",
             "tools/lib/ui.ps1",
+            "tools/lib/engine.ps1",
+            "tools/lib/audit-checks.ps1",
             "tools/cleanyourpc.py",
             "tools/cyp_core/__init__.py",
             "tools/cyp_core/catalog.py",
             "tools/cyp_core/matcher.py",
             "tools/cyp_core/compare.py",
+            "tools/cyp_core/report.py",
             "tools/cyp_core/ui.py",
         ]
         for rel in required:
@@ -641,6 +645,18 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         score_after = cleanyourpc.compute_health_score(after)
         self.assertLess(score_before["score"], score_after["score"])
         self.assertEqual(score_after["grade"], "Healthy")
+
+        # Multi-disk check: unhealthy disk 2 must still trigger -20 even if disk 1 has high wear
+        multi_disk = json.loads(json.dumps(after))
+        multi_disk["storage_health"] = {
+            "disks": [
+                {"friendly_name": "SSD1", "health_status": "Healthy", "wear_pct": 85},
+                {"friendly_name": "SSD2", "health_status": "Warning", "wear_pct": 10},
+            ],
+            "requires_admin": False,
+        }
+        md_score = cleanyourpc.compute_health_score(multi_disk)
+        self.assertTrue(any("-20 (unhealthy storage disk)" in d for d in md_score["deductions"]))
 
         html_single = cleanyourpc.render_html_report(before)
         self.assertIn("CleanYourPC Health Scorecard", html_single)
