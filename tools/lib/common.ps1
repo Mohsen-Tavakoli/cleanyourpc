@@ -18,7 +18,7 @@ function Get-CleanYourPCVersion {
     if (Test-Path $versionFile) {
         return (Get-Content $versionFile -Raw).Trim()
     }
-    return '0.6.0'
+    return '0.7.0'
 }
 
 function Test-IsAdministrator {
@@ -207,21 +207,31 @@ function Read-JsonArray {
     return @($raw | ConvertFrom-Json)
 }
 
+function Read-HostTrimmed {
+    param([Parameter(Mandatory = $true)][string]$Prompt)
+    $raw = Read-Host $Prompt
+    if ($null -eq $raw) { return '' }
+    return $raw.Trim()
+}
+
 function Get-RegValueState {
     param([string]$Path, [string]$Name)
-    if (Test-Path $Path) {
+    $keyExists = Test-Path $Path
+    if ($keyExists) {
         try {
             $item = Get-Item -Path $Path -ErrorAction Stop
-            if ($item.GetValueNames() -contains $Name) {
+            $lookupName = if ($Name -eq '(Default)') { '' } else { $Name }
+            if ($item.GetValueNames() -contains $lookupName) {
                 return [PSCustomObject]@{
-                    HasValue = $true
-                    Value    = $item.GetValue($Name)
-                    Type     = $item.GetValueKind($Name).ToString()
+                    KeyExisted = $true
+                    HasValue   = $true
+                    Value      = $item.GetValue($lookupName)
+                    Type       = $item.GetValueKind($lookupName).ToString()
                 }
             }
         } catch {}
     }
-    return [PSCustomObject]@{ HasValue = $false; Value = $null; Type = $null }
+    return [PSCustomObject]@{ KeyExisted = $keyExists; HasValue = $false; Value = $null; Type = $null }
 }
 
 function Get-ActivePowerPlan {

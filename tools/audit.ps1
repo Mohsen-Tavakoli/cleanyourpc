@@ -1,38 +1,53 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC — Read-Only System Audit, Offline Driver Health & Hidden Performance Traps Scanner (Windows 10 & 11).
+    CleanYourPC — Read-Only System Audit, Hardware Wear, Driver Health, Security Hygiene & Traps Scanner (Win 10 & 11).
 .DESCRIPTION
     100% offline, zero external dependencies, makes ZERO modifications.
-    Inspects system specs, BIOS & GPU/Wi-Fi/Bluetooth/Chipset/Ethernet/Storage driver health,
-    non-OK PnP devices, display refresh rates, optional read-only nvidia-smi telemetry,
-    OEM power traps, USB power-dropout traps, orphaned OEM NDIS filters, Wi-Fi power/crash
-    health, low C: drive free space, StartupApproved\Run status, GameDVR, Bing Start Search,
-    HDMI caps, and classic Win32 trialware. Optionally writes a sanitized JSON snapshot for
-    `cleanyourpc.py match` and `cleanyourpc.py compare`.
+    Inspects:
+      - System specs, Modern Standby (S0ix) status, BIOS & GPU/Wi-Fi/BT/Chipset/LAN/Storage driver health
+      - SSD/NVMe SMART health & laptop Battery Health (with explicit non-admin fallback)
+      - Offline GPU AV1 hardware-decode advisory (for smooth YouTube 1080p60/4K VP9 playback)
+      - Task Manager Top 5 RAM/CPU summary & read-only Security Hygiene anomaly check
+      - USB power-dropout traps, orphaned OEM NDIS filters, 72h/7d Wi-Fi crash/recovery events
+      - OEM power traps, low C: drive free space, StartupApproved\Run status, GameDVR, Bing search,
+        HDMI refresh caps, and classic Win32 trialware.
+    Optionally writes a sanitized JSON snapshot (-SaveSnapshot / -OutFile) or emits JSON directly (-Json).
 #>
 param(
     [switch]$SaveSnapshot,
-    [string]$OutFile
+    [string]$OutFile,
+    [switch]$Json
 )
 
-$ErrorActionPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
+. (Join-Path $PSScriptRoot 'lib\audit-checks.ps1')
 
 $RepoRoot           = Get-CleanYourPCRepoRoot
 $CleanYourPCVersion = Get-CleanYourPCVersion
+$isAdmin            = Test-IsAdministrator
 $now                = Get-Date
+$quietUi            = [bool]$Json
+$auditWarnings      = @()
 
-Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host ("  CleanYourPC v{0} — Read-Only PC Audit & Traps Report (100% Offline)" -f $CleanYourPCVersion) -ForegroundColor Cyan
-Write-Host "========================================================================" -ForegroundColor Cyan
+function Write-AuditLine {
+    param([string]$Text = '', [string]$Color = '')
+    if ($quietUi) { return }
+    if ($Color) { Write-Host $Text -ForegroundColor $Color } else { Write-Host $Text }
+}
+
+Write-AuditLine "========================================================================" 'Cyan'
+Write-AuditLine ("  CleanYourPC v{0} — Read-Only PC Audit & Health Report (100% Offline)" -f $CleanYourPCVersion) 'Cyan'
+Write-AuditLine "========================================================================" 'Cyan'
 
 # --- 1. OS & Hardware Summary ---
-$os   = Get-CimInstance Win32_OperatingSystem
-$cs   = Get-CimInstance Win32_ComputerSystem
-$cpu  = Get-CimInstance Win32_Processor | Select-Object -First 1
-$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
-$cDrv = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
-$gpus = @(Get-CimInstance Win32_VideoController)
+$os = $null; $cs = $null; $cpu = $null; $bios = $null; $cDrv = $null; $gpus = @()
+try { $os   = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $auditWarnings += "Win32_OperatingSystem unavailable: $($_.Exception.Message)" }
+try { $cs   = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $auditWarnings += "Win32_ComputerSystem unavailable: $($_.Exception.Message)" }
+try { $cpu  = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch {}
+try { $bios = Get-CimInstance Win32_BIOS -ErrorAction Stop | Select-Object -First 1 } catch {}
+try { $cDrv = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction Stop } catch {}
+try { $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop) } catch {}
 
 $osCaption = if ($os) { $os.Caption.Trim() } else { "Windows" }
 $osBuild   = if ($os) { [int]$os.BuildNumber } else { 0 }
@@ -45,17 +60,19 @@ $cFreePct  = if ($cSize -gt 0) { [math]::Round(($cFree / $cSize) * 100, 1) } els
 $vendor    = if ($cs) { $cs.Manufacturer.Trim() } else { "Unknown" }
 $model     = if ($cs) { $cs.Model.Trim() } else { "Unknown" }
 
-Write-Host ""
-Write-Host "--- System Snapshot ---" -ForegroundColor Yellow
-Write-Host ("  OS       : {0} (Build {1}, tag={2})" -f $osCaption, $osBuild, $osTag)
-Write-Host ("  Hardware : {0} {1}" -f $vendor, $model)
-if ($cpu)  { Write-Host ("  CPU      : {0} ({1}C/{2}T)" -f $cpu.Name.Trim(), $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors) }
+$powerPlatform = Get-ModernStandbyInfo
+
+Write-AuditLine ""
+Write-AuditLine "--- System Snapshot ---" 'Yellow'
+Write-AuditLine ("  OS       : {0} (Build {1}, tag={2}, Admin={3})" -f $osCaption, $osBuild, $osTag, $isAdmin)
+Write-AuditLine ("  Hardware : {0} {1}{2}" -f $vendor, $model, $(if ($powerPlatform.modern_standby) { ' [Modern Standby S0ix]' } else { '' }))
+if ($cpu)  { Write-AuditLine ("  CPU      : {0} ({1}C/{2}T)" -f $cpu.Name.Trim(), $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors) }
 if ($bios) {
     $biosDateStr = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { 'unknown' }
-    Write-Host ("  BIOS     : {0} ({1})" -f $bios.SMBIOSBIOSVersion, $biosDateStr)
+    Write-AuditLine ("  BIOS     : {0} ({1})" -f $bios.SMBIOSBIOSVersion, $biosDateStr)
 }
-Write-Host ("  RAM      : {0} GB total | {1} GB free right now" -f $totalRam, $freeRam)
-Write-Host ("  C: Drive : {0} GB free / {1} GB total ({2}% free)" -f $cFree, $cSize, $cFreePct)
+Write-AuditLine ("  RAM      : {0} GB total | {1} GB free right now" -f $totalRam, $freeRam)
+Write-AuditLine ("  C: Drive : {0} GB free / {1} GB total ({2}% free)" -f $cFree, $cSize, $cFreePct)
 
 $gpuRecords = @()
 foreach ($g in $gpus) {
@@ -63,7 +80,7 @@ foreach ($g in $gpus) {
     $curHz = if ($g.CurrentRefreshRate) { [int]$g.CurrentRefreshRate } else { 0 }
     $maxHz = if ($g.MaxRefreshRate) { [int]$g.MaxRefreshRate } else { 0 }
     $hzLabel = if ($curHz -gt 0 -and $maxHz -gt 0) { " | ${curHz}Hz (max ${maxHz}Hz)" } elseif ($curHz -gt 0) { " | ${curHz}Hz" } else { '' }
-    Write-Host ("  GPU      : {0} | Driver {1} ({2}){3}" -f $g.Name, $g.DriverVersion, $drvDateStr, $hzLabel)
+    Write-AuditLine ("  GPU      : {0} | Driver {1} ({2}){3}" -f $g.Name, $g.DriverVersion, $drvDateStr, $hzLabel)
     $gpuRecords += [ordered]@{
         name           = $g.Name
         driver_version = $g.DriverVersion
@@ -73,76 +90,69 @@ foreach ($g in $gpus) {
     }
 }
 
-# Optional read-only NVIDIA telemetry (nvidia-smi ships with NVIDIA drivers — zero install)
 $nvTelemetry = $null
 $nvSmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
 if ($nvSmi) {
-    $nvLine = (& $nvSmi.Source --query-gpu=name,temperature.gpu,power.draw,power.limit,clocks_throttle_reasons.sw_thermal_slowdown --format=csv,noheader,nounits 2>$null) | Select-Object -First 1
-    if ($nvLine) {
-        $parts = @($nvLine -split ',\s*')
-        if ($parts.Count -ge 5) {
-            $nvTelemetry = [ordered]@{
-                name            = $parts[0]
-                temp_c          = $parts[1]
-                power_draw_w    = $parts[2]
-                power_limit_w   = $parts[3]
-                thermal_throttl = $parts[4]
+    try {
+        $nvLine = (& $nvSmi.Source --query-gpu=name,temperature.gpu,power.draw,power.limit,clocks_throttle_reasons.sw_thermal_slowdown --format=csv,noheader,nounits 2>$null) | Select-Object -First 1
+        if ($nvLine) {
+            $parts = @($nvLine -split ',\s*')
+            if ($parts.Count -ge 5) {
+                $nvTelemetry = [ordered]@{
+                    name            = $parts[0]
+                    temp_c          = $parts[1]
+                    power_draw_w    = $parts[2]
+                    power_limit_w   = $parts[3]
+                    thermal_throttl = $parts[4]
+                }
+                $pwrLabel = if ($parts[3] -and $parts[3] -notmatch 'N/A') { "{0}W / {1}W" -f $parts[2], $parts[3] } else { "{0}W" -f $parts[2] }
+                Write-AuditLine ("  NVIDIA   : {0} | Temp: {1} C | Power: {2} | Thermal Throttle: {3}" -f $parts[0], $parts[1], $pwrLabel, $parts[4]) 'DarkGray'
             }
-            $pwrLabel = if ($parts[3] -and $parts[3] -notmatch 'N/A') { "{0}W / {1}W" -f $parts[2], $parts[3] } else { "{0}W" -f $parts[2] }
-            Write-Host ("  NVIDIA   : {0} | Temp: {1} C | Power: {2} | Thermal Throttle: {3}" -f $parts[0], $parts[1], $pwrLabel, $parts[4]) -ForegroundColor DarkGray
         }
-    }
+    } catch {}
 }
 
 # --- 2. Inventory Counts (with StartupApproved\Run awareness) ---
-$appxAll = @(Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' })
-$servicesAll = @(Get-CimInstance Win32_Service)
+$appxAll = @()
+try { $appxAll = @(Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' }) } catch {}
+
+$servicesAll = @()
+try { $servicesAll = @(Get-CimInstance Win32_Service -ErrorAction Stop) } catch {}
 if ($servicesAll.Count -eq 0) {
-    $servicesAll = @(Get-Service | ForEach-Object {
-        [PSCustomObject]@{
-            Name        = $_.Name
-            DisplayName = $_.DisplayName
-            State       = $_.Status.ToString()
-            StartMode   = $_.StartType.ToString()
-        }
-    })
+    try {
+        $servicesAll = @(Get-Service -ErrorAction Stop | ForEach-Object {
+            [PSCustomObject]@{
+                Name        = $_.Name
+                DisplayName = $_.DisplayName
+                State       = $_.Status.ToString()
+                StartMode   = $_.StartType.ToString()
+            }
+        })
+    } catch {}
 }
 $runningSvcCount = @($servicesAll | Where-Object { $_.State -eq 'Running' }).Count
 
-$telemetryTaskNames = @(
-    'Microsoft Compatibility Appraiser',
-    'ProgramDataUpdater',
-    'Consolidator',
-    'UsbCeip'
-)
-$tasksAll = @(Get-ScheduledTask | Where-Object {
-    $_.TaskPath -notlike '\Microsoft\Windows\*' -or
-    $_.TaskName -like 'OneDrive*' -or
-    $_.TaskName -like 'RunPlatformExperienceHelper*' -or
-    ($telemetryTaskNames -contains $_.TaskName)
-})
+$telemetryTaskNames = @('Microsoft Compatibility Appraiser', 'ProgramDataUpdater', 'Consolidator', 'UsbCeip')
+$tasksAll = @()
+try {
+    $tasksAll = @(Get-ScheduledTask -ErrorAction Stop | Where-Object {
+        $_.TaskPath -notlike '\Microsoft\Windows\*' -or
+        $_.TaskName -like 'OneDrive*' -or
+        $_.TaskName -like 'RunPlatformExperienceHelper*' -or
+        ($telemetryTaskNames -contains $_.TaskName)
+    })
+} catch {}
 
 $startupEntries = @()
 $runPaths = @(
-    @{
-        Path         = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        Scope        = 'HKCU'
-    },
-    @{
-        Path         = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        Scope        = 'HKLM'
-    },
-    @{
-        Path         = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
-        Scope        = 'HKLM32'
-    }
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; ApprovedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; Scope = 'HKCU' },
+    @{ Path = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'; Scope = 'HKLM' },
+    @{ Path = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'; Scope = 'HKLM32' }
 )
 foreach ($rp in $runPaths) {
-    if (Test-Path $rp.Path) {
-        $item = Get-Item $rp.Path
+    if (-not (Test-Path $rp.Path)) { continue }
+    try {
+        $item = Get-Item -Path $rp.Path -ErrorAction Stop
         foreach ($valName in $item.GetValueNames()) {
             if ([string]::IsNullOrWhiteSpace($valName)) { continue }
             $isEnabled = Test-StartupEntryEnabled -ApprovedPath $rp.ApprovedPath -EntryName $valName
@@ -150,31 +160,70 @@ foreach ($rp in $runPaths) {
                 Name    = $valName
                 Scope   = $rp.Scope
                 Path    = $rp.Path
+                Value   = $item.GetValue($valName)
                 Enabled = $isEnabled
             }
         }
-    }
+    } catch {}
 }
-$activeStartupCount = @($startupEntries | Where-Object { $_.Enabled }).Count
+$activeStartupCount   = @($startupEntries | Where-Object { $_.Enabled }).Count
 $disabledStartupCount = $startupEntries.Count - $activeStartupCount
 $startupLabel = if ($disabledStartupCount -gt 0) {
     "{0} active Run startup entries ({1} disabled in Task Manager)" -f $activeStartupCount, $disabledStartupCount
 } else {
     "{0} active Run startup entries" -f $activeStartupCount
 }
-Write-Host ("  Counts   : {0} running services | {1} non-framework Store apps | {2}" -f $runningSvcCount, $appxAll.Count, $startupLabel)
+Write-AuditLine ("  Counts   : {0} running services | {1} non-framework Store apps | {2}" -f $runningSvcCount, $appxAll.Count, $startupLabel)
 
-# --- 3. 100% Offline Driver Health Table & Non-OK PnP Check ---
-Write-Host ""
-Write-Host "--- Offline Driver Health (GPU / Wi-Fi / BT / Chipset / LAN / Storage) ---" -ForegroundColor Yellow
+# --- 3. Hardware Wear (SSD SMART + Battery) & GPU Video Codec Advisory ---
+$cpuNameStr    = if ($cpu -and $cpu.Name) { $cpu.Name.Trim() } else { '' }
+$storageHealth = Get-StorageSmartHealth -IsAdmin $isAdmin
+$batteryHealth = Get-LaptopBatteryHealth -IsAdmin $isAdmin
+$gpuCodec      = Get-GpuCodecAdvisory -GpuRecords $gpuRecords -CpuName $cpuNameStr
 
-$driverRecords = @()
+Write-AuditLine ""
+Write-AuditLine "--- Hardware Wear & Video Decode Health (100% Offline) ---" 'Yellow'
+if ($storageHealth.disks.Count -eq 0) {
+    Write-AuditLine "  [Disks]   No physical disk SMART data returned." 'DarkGray'
+} else {
+    foreach ($dk in $storageHealth.disks) {
+        $wearTxt = if ($null -ne $dk.wear_pct) { "Wear=$($dk.wear_pct)%" } else { "Wear=n/a" }
+        $tempTxt = if ($null -ne $dk.temperature_c) { "Temp=$($dk.temperature_c)C" } else { "Temp=n/a" }
+        $errTxt  = if ($null -ne $dk.read_errors_total -or $null -ne $dk.write_errors_total) { "Err=$($dk.read_errors_total)r/$($dk.write_errors_total)w" } else { "Err=n/a" }
+        $col = if ($dk.health_status -ne 'Healthy' -or ($null -ne $dk.wear_pct -and $dk.wear_pct -ge 80)) { 'Yellow' } else { 'Gray' }
+        Write-AuditLine ("  [Disk]    {0} ({1}, {2} GB) | {3} | {4} | {5} | {6}" -f $dk.friendly_name, $dk.media_type, $dk.size_gb, $dk.health_status, $wearTxt, $tempTxt, $errTxt) $col
+    }
+}
+if ($storageHealth.requires_admin) {
+    Write-AuditLine "            Tip: Run CleanYourPC.bat as Administrator to read SSD wear %, temp & SMART error counters." 'DarkGray'
+}
+if ($batteryHealth.present) {
+    if ($null -ne $batteryHealth.health_pct) {
+        $bCol = if ($batteryHealth.health_pct -lt 70) { 'Yellow' } else { 'Gray' }
+        $cycTxt = if ($null -ne $batteryHealth.cycle_count) { " | Cycles=$($batteryHealth.cycle_count)" } else { '' }
+        Write-AuditLine ("  [Battery] Health: {0}% ({1} / {2} mWh) | Charge: {3}%{4}" -f $batteryHealth.health_pct, $batteryHealth.full_charge_capacity_mwh, $batteryHealth.design_capacity_mwh, $batteryHealth.charge_pct, $cycTxt) $bCol
+    } else {
+        Write-AuditLine ("  [Battery] Present (Charge: {0}%). Run as Administrator for design vs. full-charge mWh health %." -f $batteryHealth.charge_pct) 'DarkGray'
+    }
+}
+if ($gpuCodec.av1_hw_decode -eq $false -and $gpuCodec.recommendation) {
+    Write-AuditLine ("  [Video]   AV1 Hardware Decode: Not supported on {0} (VP9/H.264 HW decode supported)." -f ($gpuCodec.gpus_checked -join ' + ')) 'Yellow'
+} elseif ($gpuCodec.av1_hw_decode -eq $true) {
+    Write-AuditLine "  [Video]   AV1 & VP9 Hardware Decode: Supported." 'Gray'
+}
+
+# --- 4. 100% Offline Driver Health Table & Non-OK PnP Check ---
+Write-AuditLine ""
+Write-AuditLine "--- Offline Driver Health (GPU / Wi-Fi / BT / Chipset / LAN / Storage) ---" 'Yellow'
+
+$driverRecords  = @()
 $seenDriverKeys = @{}
-$pnpDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)
+$pnpDrivers     = @()
+try { $pnpDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop) } catch { $auditWarnings += "Win32_PnPSignedDriver unavailable: $($_.Exception.Message)" }
 $hasAx200 = @($pnpDrivers | Where-Object { $_.DeviceName -match 'AX200' }).Count -gt 0
 
 foreach ($d in $pnpDrivers) {
-    $dName = if ($d.DeviceName) { $d.DeviceName.Trim() } else { '' }
+    $dName  = if ($d.DeviceName) { $d.DeviceName.Trim() } else { '' }
     $dClass = if ($d.DeviceClass) { $d.DeviceClass.Trim() } else { '' }
     if (-not $dName) { continue }
 
@@ -222,13 +271,11 @@ foreach ($d in $pnpDrivers) {
     $status = 'OK'
     $guidance = ''
     if ($dtStr -in @('2006-06-20', '2006-06-21') -and $d.DriverVersion -like '10.0.*') {
-        # Microsoft intentionally timestamps built-in Windows inbox drivers as 2006-06-21 so OEM drivers rank higher.
         $status = 'Inbox (Windows)'
     } elseif ($dtObj -and $dtObj -lt $maxAgeCutoff) {
         $status = if ($role -eq 'GPU') { 'AGING (>18m)' } else { 'AGING (>2y)' }
     }
 
-    # Vendor-specific 100% offline guidance
     if ($role -eq 'GPU' -and $dName -match 'GTX\s*10[5678]0|GT\s*1030|TITAN X.*Pascal|TITAN Xp') {
         $guidance = 'NVIDIA Pascal (GTX 10-series): R580 branch is the final Game Ready series; leave HAGS Off.'
     } elseif ($role -eq 'Wi-Fi' -and $dName -match 'AX200') {
@@ -251,20 +298,23 @@ foreach ($d in $pnpDrivers) {
 
 $driverRecords = @($driverRecords | Sort-Object { $_.role }, { $_.device })
 if ($driverRecords.Count -eq 0) {
-    Write-Host "  No matching signed hardware drivers reported." -ForegroundColor DarkGray
+    Write-AuditLine "  No matching signed hardware drivers reported." 'DarkGray'
 } else {
     foreach ($dr in $driverRecords) {
         $color = if ($dr.status -like 'AGING*') { 'Yellow' } elseif ($dr.status -like 'Inbox*') { 'DarkGray' } else { 'Gray' }
-        Write-Host ("  [{0,-9}] {1} | v{2} ({3}) | {4}" -f $dr.role, $dr.device, $dr.driver_version, $dr.driver_date, $dr.status) -ForegroundColor $color
+        Write-AuditLine ("  [{0,-9}] {1} | v{2} ({3}) | {4}" -f $dr.role, $dr.device, $dr.driver_version, $dr.driver_date, $dr.status) $color
         if ($dr.guidance) {
-            Write-Host ("              Note: {0}" -f $dr.guidance) -ForegroundColor DarkCyan
+            Write-AuditLine ("              Note: {0}" -f $dr.guidance) 'DarkCyan'
         }
     }
 }
 
 $pnpErrors = @()
 try {
-    $badDevs = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -ne 'OK' })
+    # Exclude CM_PROB_DISABLED (code 22) — devices intentionally disabled by the user in Device Manager
+    $badDevs = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object {
+        $_.Status -ne 'OK' -and "$($_.Problem)" -notin @('22', 'CM_PROB_DISABLED')
+    })
     foreach ($bd in $badDevs) {
         $pnpErrors += [ordered]@{
             class         = if ($bd.Class) { $bd.Class } else { 'Unknown' }
@@ -275,23 +325,38 @@ try {
     }
 } catch {}
 if ($pnpErrors.Count -gt 0) {
-    Write-Host ("  [WARN] {0} present PnP device(s) reporting non-OK status (yellow-bang / error):" -f $pnpErrors.Count) -ForegroundColor Yellow
+    Write-AuditLine ("  [WARN] {0} present PnP device(s) reporting non-OK status (yellow-bang / error):" -f $pnpErrors.Count) 'Yellow'
     foreach ($pe in $pnpErrors) {
-        Write-Host ("         [{0}] {1} (Status={2}, Code={3})" -f $pe.class, $pe.friendly_name, $pe.status, $pe.problem_code) -ForegroundColor Yellow
+        Write-AuditLine ("         [{0}] {1} (Status={2}, Code={3})" -f $pe.class, $pe.friendly_name, $pe.status, $pe.problem_code) 'Yellow'
     }
 }
 
-# --- 4. Hidden Performance Traps Check (Read-Only) ---
-Write-Host ""
-Write-Host "--- Hidden Performance Traps Check (Read-Only) ---" -ForegroundColor Yellow
-$traps = @()
+# --- 5. Task Manager Summary & Read-Only Security Hygiene ---
+$procSummary = Get-TaskManagerSummary
+$secHygiene  = Get-SecurityHygieneCheck -StartupEntries $startupEntries
 
-# 4a. Power Plan: AC PCIe ASPM, AC Min Processor State, AC USB Selective Suspend
+Write-AuditLine ""
+Write-AuditLine "--- Task Manager Summary & Read-Only Security Hygiene ---" 'Yellow'
+Write-AuditLine ("  Processes : {0} running | Top RAM: {1}" -f $procSummary.total_processes, (($procSummary.top_ram | ForEach-Object { "$($_.name) ($($_.ram_mb) MB)" }) -join ', ')) 'Gray'
+Write-AuditLine ("  Top CPU   : {0}" -f (($procSummary.top_cpu | ForEach-Object { "$($_.name) ($($_.cpu_sec)s)" }) -join ', ')) 'DarkGray'
+$avLabel = if ($secHygiene.defender.active_antivirus.Count -gt 0) { $secHygiene.defender.active_antivirus -join ', ' } else { 'Not reported' }
+Write-AuditLine ("  Antivirus : {0} | Hygiene Alerts: {1} (read-only check; does not replace antivirus)" -f $avLabel, $secHygiene.alert_count) $(if ($secHygiene.alert_count -gt 0) { 'Yellow' } else { 'Green' })
+
+# --- 6. Hidden Performance Traps Check (Read-Only) ---
+Write-AuditLine ""
+Write-AuditLine "--- Hidden Performance Traps Check (Read-Only) ---" 'Yellow'
+$traps = @()
+foreach ($t in @($storageHealth.traps)) { $traps += $t }
+foreach ($t in @($batteryHealth.traps)) { $traps += $t }
+foreach ($t in @($gpuCodec.traps))      { $traps += $t }
+foreach ($t in @($secHygiene.traps))    { $traps += $t }
+
+# 6a. Power Plan: AC PCIe ASPM, AC Min Processor State, AC USB Selective Suspend (Modern Standby aware)
 $activePlan = Get-ActivePowerPlan
 $usbSuspendAc = $null
 if ($activePlan) {
     $activeGuid = $activePlan.Guid
-    Write-Host ("  Active Power Plan: {0} ({1})" -f $activePlan.Name, $activeGuid) -ForegroundColor DarkGray
+    Write-AuditLine ("  Active Power Plan: {0} ({1})" -f $activePlan.Name, $activeGuid) 'DarkGray'
 
     $aspmAc = Get-PowerAcIndex -SchemeGuid $activeGuid -Subgroup 'SUB_PCIEXPRESS' -Setting 'ASPM'
     if ($null -ne $aspmAc -and $aspmAc -gt 0) {
@@ -309,17 +374,17 @@ if ($activePlan) {
     }
 }
 
-# 4b. Low C: Drive Free Space Trap (< 15% or < 20 GB)
+# 6b. Low C: Drive Free Space Trap (< 15% or < 20 GB)
 if ($cSize -gt 0 -and ($cFree -lt 20 -or $cFreePct -lt 15)) {
     $traps += ("Low C: drive free space ({0} GB / {1}% free). SSDs lose SLC write cache and Windows/shader caches stutter when nearly full — run [7] Safe Storage Cleanup or free space above 15-20%." -f $cFree, $cFreePct)
 }
 
-# 4c. BIOS Age Check (> 2 years old)
+# 6c. BIOS Age Check (> 2 years old)
 if ($bios -and $bios.ReleaseDate -and ($bios.ReleaseDate -lt $now.AddYears(-2))) {
     $traps += ("BIOS version {0} is from {1} (>2 years old). Check your PC/motherboard vendor's official support page for newer firmware stability and security updates." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
 }
 
-# 4d. GPU Driver Age (> 18 months, skipping Windows Inbox 2006-06-20/21 drivers) & Refresh Rate Mismatch Check
+# 6d. GPU Driver Age (> 18 months, skipping Windows Inbox 2006-06-20/21) & Refresh Rate Mismatch
 $isHybridGpu = ($gpus.Count -ge 2)
 foreach ($g in $gpus) {
     $gDateStr = if ($g.DriverDate) { $g.DriverDate.ToString('yyyy-MM-dd') } else { '' }
@@ -333,7 +398,7 @@ foreach ($g in $gpus) {
     }
 }
 
-# 4e. Wi-Fi / Bluetooth / Chipset Aging Drivers (> 2 years) & Non-OK PnP Devices
+# 6e. Wi-Fi / Bluetooth / Chipset Aging Drivers (> 2 years) & Non-OK PnP Devices
 foreach ($dr in $driverRecords) {
     if ($dr.role -in @('Wi-Fi', 'Bluetooth', 'Chipset') -and $dr.status -like 'AGING*') {
         $noteSuffix = if ($dr.guidance) { " $($dr.guidance)" } else { "" }
@@ -345,7 +410,7 @@ if ($pnpErrors.Count -gt 0) {
     $traps += ("{0} present hardware device(s) have a Windows error / yellow-bang status: {1}." -f $pnpErrors.Count, $errSummary)
 }
 
-# 4f. USB Power-Dropout Traps (MSPower_DeviceEnable on USB hubs/controllers + VID_0000 / Code 43 history)
+# 6f. USB Power-Dropout Traps
 $usbPowerOffCount = 0
 $usbErrorDevices  = @()
 try {
@@ -370,19 +435,22 @@ try {
         }
     }
 } catch {}
-if ($usbPowerOffCount -gt 0) {
+if ($usbPowerOffCount -gt 0 -and -not $powerPlatform.modern_standby) {
     $traps += ("{0} USB Root Hub / Host Controller(s) have Windows power-off enabled (MSPower_DeviceEnable=True). If mice/keyboards drop out, run tools\usb-wifi-tune.ps1 or see docs\USB-AND-WIFI-HEALTH.md." -f $usbPowerOffCount)
 }
 if ($usbErrorDevices.Count -gt 0) {
     $traps += ("USB device error / Code 43 detected: {0}. Split high-draw peripherals across separate USB controllers and check docs\USB-AND-WIFI-HEALTH.md." -f (($usbErrorDevices | Select-Object -Unique) -join ', '))
 }
 
-# 4g. Orphaned OEM NDIS Packet Filters & Wi-Fi Power-Saving / Crash Checks
-$oemNdisRegex = '^(nt_rtf64|cfos.*|bwcw.*|bwcfilter.*|killer.*filter.*|smartbyte.*)$'
-$oemFilterHits = @()
+# 6g. Orphaned OEM NDIS Packet Filters, Wi-Fi Power-Saving & 72h/7d Event Health
+$oemNdisRegex      = '^(nt_rtf64|cfos.*|bwcw.*|bwcfilter.*|killer.*filter.*|smartbyte.*)$'
+$oemFilterHits     = @()
 $wifiPowerWarnings = @()
-$wifiCrashCount = 0
+$wifiCrashCount    = 0
 $wifiRecoveryCount = 0
+$wifiEvent72h      = Get-WifiEventHealth72h -Now $now
+foreach ($t in @($wifiEvent72h.traps)) { $traps += $t }
+
 try {
     $adapters = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -in @('Up', 'Disconnected') })
     foreach ($ad in $adapters) {
@@ -390,10 +458,7 @@ try {
             $_.Enabled -and $_.ComponentID -notmatch '^ms_' -and $_.ComponentID -match $oemNdisRegex
         })
         foreach ($b in $bindings) {
-            $mismatchNote = ''
-            if ($b.ComponentID -eq 'nt_rtf64' -and $ad.InterfaceDescription -notmatch 'Realtek') {
-                $mismatchNote = ' (bound to non-Realtek adapter!)'
-            }
+            $mismatchNote = if ($b.ComponentID -eq 'nt_rtf64' -and $ad.InterfaceDescription -notmatch 'Realtek') { ' (bound to non-Realtek adapter!)' } else { '' }
             $oemFilterHits += [ordered]@{
                 adapter      = $ad.Name
                 description  = $ad.InterfaceDescription
@@ -414,46 +479,41 @@ try {
             }
         }
     }
-    if ($wifiPowerWarnings.Count -gt 0) {
+    if ($wifiPowerWarnings.Count -gt 0 -and -not $powerPlatform.modern_standby) {
         $traps += ("Wi-Fi latency-sensitive power saving active ({0}). For lower gaming jitter, tune opt-in via tools\usb-wifi-tune.ps1." -f ($wifiPowerWarnings -join '; '))
     }
 
-    $since = $now.AddDays(-7)
-    $sysEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(5002, 5005); StartTime = $since } -MaxEvents 100 -ErrorAction SilentlyContinue | Where-Object {
+    $since7d = $now.AddDays(-7)
+    $sysEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(5002, 5005, 5007); StartTime = $since7d } -MaxEvents 100 -ErrorAction SilentlyContinue | Where-Object {
         $_.ProviderName -match 'Netwtw|rtwlane|mtkwl|Qcamain|QcaWlan|athr|Killer'
     })
     $wifiCrashCount = $sysEvents.Count
-    if ($wifiCrashCount -gt 0) {
-        $traps += ("Detected {0} Wi-Fi adapter reset/crash event(s) (Event ID 5002/5005) in the last 7 days. Update Wi-Fi drivers (back up first!) and check docs\USB-AND-WIFI-HEALTH.md." -f $wifiCrashCount)
-    }
-
-    $wlanEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = @(4003, 10002); StartTime = $since } -MaxEvents 15 -ErrorAction SilentlyContinue)
+    $wlanEvents = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-WLAN-AutoConfig'; Id = @(4003, 10002); StartTime = $since7d } -MaxEvents 25 -ErrorAction SilentlyContinue)
     $wifiRecoveryCount = $wlanEvents.Count
-    if ($wifiRecoveryCount -ge 3) {
-        $traps += ("Detected {0} WLAN-AutoConfig disconnect/recovery events (ID 4003/10002) in the last 7 days — check Wi-Fi roaming aggressiveness and router 5 GHz channel." -f $wifiRecoveryCount)
-    }
 } catch {}
 
-# 4h. GameDVR & Bing Search
-$gdvr = (Get-ItemProperty 'HKCU:\System\GameConfigStore' -Name GameDVR_Enabled).GameDVR_Enabled
-if ($gdvr -eq 1) {
+# 6h. GameDVR & Bing Search
+$gdvr = Get-RegValueState -Path 'HKCU:\System\GameConfigStore' -Name 'GameDVR_Enabled'
+if ($gdvr.HasValue -and $gdvr.Value -eq 1) {
     $traps += "Xbox GameDVR background capture is ON (GameDVR_Enabled=1). Disabling it avoids unnecessary GPU encoder overhead in games."
 }
-$bingSearch = (Get-ItemProperty 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name DisableSearchBoxSuggestions).DisableSearchBoxSuggestions
-if ($bingSearch -ne 1) {
+$bingSearch = Get-RegValueState -Path 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' -Name 'DisableSearchBoxSuggestions'
+if (-not ($bingSearch.HasValue -and $bingSearch.Value -eq 1)) {
     $traps += "Start Menu Bing web search suggestions are enabled. Turning them off makes Start Menu search instant and private."
 }
 
-# 4i. External high-res display over HDMI check
-$monitors = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorConnectionParams)
-foreach ($m in $monitors) {
-    if ($m.VideoOutputTechnology -eq 5) {
-        $monCode = if ($m.InstanceName -match 'DISPLAY\\([^\\]+)\\') { $matches[1] } else { 'External Display' }
-        $traps += "External monitor detected over HDMI ($monCode). If your monitor supports 120Hz-240Hz or G-Sync/FreeSync at 1440p/Ultrawide/4K, check whether a DisplayPort 1.4 / Mini-DP cable unlocks a higher refresh rate."
+# 6i. External high-res display over HDMI check
+try {
+    $monitors = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorConnectionParams -ErrorAction Stop)
+    foreach ($m in $monitors) {
+        if ($m.VideoOutputTechnology -eq 5) {
+            $monCode = if ($m.InstanceName -match 'DISPLAY\\([^\\]+)\\') { $matches[1] } else { 'External Display' }
+            $traps += "External monitor detected over HDMI ($monCode). If your monitor supports 120Hz-240Hz or G-Sync/FreeSync at 1440p/Ultrawide/4K, check whether a DisplayPort 1.4 / Mini-DP cable unlocks a higher refresh rate."
+        }
     }
-}
+} catch {}
 
-# 4j. Read-Only Classic Win32 OEM Trialware Check
+# 6j. Read-Only Classic Win32 OEM Trialware Check
 $win32Trialware = @()
 $trialPatterns = @('*McAfee*', '*ExpressVPN*', '*WildTangent*', '*CyberLink*', '*Dropbox Promotion*', '*Booking.com*')
 $uninstallPaths = @(
@@ -462,31 +522,144 @@ $uninstallPaths = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
 foreach ($up in $uninstallPaths) {
-    Get-ItemProperty -Path $up -ErrorAction SilentlyContinue | ForEach-Object {
-        $dn = $_.DisplayName
-        if ($dn) {
-            foreach ($tp in $trialPatterns) {
-                if ($dn -like $tp) {
-                    if ($win32Trialware -notcontains $dn) { $win32Trialware += $dn }
-                    break
+    try {
+        Get-ItemProperty -Path $up -ErrorAction SilentlyContinue | ForEach-Object {
+            $dn = $_.DisplayName
+            if ($dn) {
+                foreach ($tp in $trialPatterns) {
+                    if ($dn -like $tp) {
+                        if ($win32Trialware -notcontains $dn) { $win32Trialware += $dn }
+                        break
+                    }
                 }
             }
         }
-    }
+    } catch {}
 }
 foreach ($wt in $win32Trialware) {
     $traps += "Classic Win32 trial/promo program detected: '$wt'. Review in Settings -> Installed apps if you do not actively use or pay for it."
 }
 
 if ($traps.Count -eq 0) {
-    Write-Host "  [OK] No common OEM power/driver/USB/Wi-Fi/capture/display traps detected!" -ForegroundColor Green
+    Write-AuditLine "  [OK] No common OEM power/driver/wear/USB/Wi-Fi/security traps detected!" 'Green'
 } else {
     foreach ($t in $traps) {
-        Write-Host ("  [TIP] {0}" -f $t) -ForegroundColor Yellow
+        Write-AuditLine ("  [TIP] {0}" -f $t) 'Yellow'
     }
 }
 
-# --- 5. Optional Sanitized JSON Snapshot ---
+# --- 7. Build Sanitized Snapshot Object (Schema v4 — backwards compatible with v3) ---
+$snapshot = [ordered]@{
+    schema_version    = 4
+    version           = $CleanYourPCVersion
+    captured_at       = (Get-Date -Format 'o')
+    is_admin          = $isAdmin
+    os                = [ordered]@{
+        caption = $osCaption
+        build   = $osBuild
+        tag     = $osTag
+    }
+    hardware          = [ordered]@{
+        vendor         = $vendor
+        model          = $model
+        ram_gb         = $totalRam
+        modern_standby = $powerPlatform.modern_standby
+        gpus           = @($gpuRecords)
+    }
+    power_platform    = $powerPlatform
+    metrics           = [ordered]@{
+        ram_total_gb     = $totalRam
+        ram_free_gb      = $freeRam
+        c_free_gb        = $cFree
+        c_total_gb       = $cSize
+        c_free_pct       = $cFreePct
+        running_services = $runningSvcCount
+        appx_count       = $appxAll.Count
+        startup_count    = $activeStartupCount
+        startup_disabled = $disabledStartupCount
+    }
+    storage_health    = [ordered]@{
+        disks          = @($storageHealth.disks)
+        requires_admin = $storageHealth.requires_admin
+        error          = $storageHealth.error
+    }
+    battery_health    = [ordered]@{
+        present                  = $batteryHealth.present
+        charge_pct               = if ($batteryHealth.Contains('charge_pct')) { $batteryHealth.charge_pct } else { $null }
+        design_capacity_mwh      = if ($batteryHealth.Contains('design_capacity_mwh')) { $batteryHealth.design_capacity_mwh } else { $null }
+        full_charge_capacity_mwh = if ($batteryHealth.Contains('full_charge_capacity_mwh')) { $batteryHealth.full_charge_capacity_mwh } else { $null }
+        health_pct               = if ($batteryHealth.Contains('health_pct')) { $batteryHealth.health_pct } else { $null }
+        cycle_count              = if ($batteryHealth.Contains('cycle_count')) { $batteryHealth.cycle_count } else { $null }
+        requires_admin           = $batteryHealth.requires_admin
+    }
+    gpu_codec_advisory = [ordered]@{
+        av1_hw_decode  = $gpuCodec.av1_hw_decode
+        vp9_hw_decode  = $gpuCodec.vp9_hw_decode
+        gpus_checked   = @($gpuCodec.gpus_checked)
+        recommendation = $gpuCodec.recommendation
+    }
+    nvidia_smi        = $nvTelemetry
+    drivers           = @($driverRecords)
+    pnp_errors        = @($pnpErrors)
+    usb_wifi_health   = [ordered]@{
+        ac_usb_selective_suspend = $usbSuspendAc
+        usb_hub_power_off_count  = $usbPowerOffCount
+        usb_error_devices        = @($usbErrorDevices | Sort-Object -Unique)
+        oem_ndis_filters         = @($oemFilterHits)
+        wifi_power_warnings      = @($wifiPowerWarnings)
+        wifi_crashes_7d          = $wifiCrashCount
+        wifi_recoveries_7d       = $wifiRecoveryCount
+    }
+    wifi_event_health = [ordered]@{
+        window_hours             = $wifiEvent72h.window_hours
+        wlan_4003_count          = $wifiEvent72h.wlan_4003_count
+        wlan_10002_count         = $wifiEvent72h.wlan_10002_count
+        miniport_halt_8000_count = $wifiEvent72h.miniport_halt_8000_count
+        firmware_crash_count     = $wifiEvent72h.firmware_crash_count
+        driver_disconnect_count  = $wifiEvent72h.driver_disconnect_count
+        total_events             = $wifiEvent72h.total_events
+    }
+    process_summary   = $procSummary
+    security_hygiene  = [ordered]@{
+        disclaimer         = $secHygiene.disclaimer
+        alert_count        = $secHygiene.alert_count
+        masquerading_bins  = @($secHygiene.masquerading_bins)
+        unsigned_staging   = @($secHygiene.unsigned_staging)
+        suspicious_scripts = @($secHygiene.suspicious_scripts)
+        defender           = $secHygiene.defender
+        defender_warnings  = @($secHygiene.defender_warnings)
+    }
+    appx              = @($appxAll | ForEach-Object { $_.Name } | Sort-Object -Unique)
+    services          = @($servicesAll | ForEach-Object {
+        [ordered]@{
+            name         = $_.Name
+            display_name = $_.DisplayName
+            start_mode   = $_.StartMode
+            state        = $_.State
+        }
+    } | Sort-Object { $_.name })
+    tasks             = @($tasksAll | ForEach-Object {
+        [ordered]@{
+            name  = (Protect-SanitizedText -Text $_.TaskName)
+            path  = (Protect-SanitizedText -Text $_.TaskPath)
+            state = $_.State.ToString()
+        }
+    } | Sort-Object { $_.name })
+    startup           = @($startupEntries | ForEach-Object {
+        [ordered]@{
+            name    = $_.Name
+            scope   = $_.Scope
+            enabled = $_.Enabled
+        }
+    } | Sort-Object { $_.name })
+    win32_trialware   = @($win32Trialware | Sort-Object -Unique)
+    warnings          = @($auditWarnings)
+    traps             = @($traps)
+}
+
+$sanitizedSnapshot = Protect-SanitizedObject -InputObject $snapshot
+$jsonText = $sanitizedSnapshot | ConvertTo-Json -Depth 7
+
 if ($SaveSnapshot -or $OutFile) {
     if (-not $OutFile) {
         $snapDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'snapshots') -FallbackLeaf 'snapshots' -Quiet
@@ -496,75 +669,13 @@ if ($SaveSnapshot -or $OutFile) {
         $parentDir = Split-Path -Parent $OutFile
         if ($parentDir) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }
     }
+    Write-Utf8NoBomFile -Path $OutFile -Content $jsonText
+    Write-AuditLine ""
+    Write-AuditLine ("  [SAVED] Sanitized offline snapshot written to: {0}" -f $OutFile) 'Green'
+    Write-AuditLine "          (Contains no username, SID, IP, MAC, or serial numbers.)" 'DarkGray'
+    Write-AuditLine ("  [NEXT]  Skip rescanning when planning: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot `"{0}`" -DryRun" -f $OutFile) 'DarkCyan'
+}
 
-    $snapshot = [ordered]@{
-        schema_version  = 3
-        captured_at     = (Get-Date -Format 'o')
-        os              = [ordered]@{
-            caption = $osCaption
-            build   = $osBuild
-            tag     = $osTag
-        }
-        hardware        = [ordered]@{
-            vendor = $vendor
-            model  = $model
-            ram_gb = $totalRam
-            gpus   = @($gpuRecords)
-        }
-        metrics         = [ordered]@{
-            ram_total_gb      = $totalRam
-            ram_free_gb       = $freeRam
-            c_free_gb         = $cFree
-            c_total_gb        = $cSize
-            c_free_pct        = $cFreePct
-            running_services  = $runningSvcCount
-            appx_count        = $appxAll.Count
-            startup_count     = $activeStartupCount
-            startup_disabled  = $disabledStartupCount
-        }
-        nvidia_smi      = $nvTelemetry
-        drivers         = @($driverRecords)
-        pnp_errors      = @($pnpErrors)
-        usb_wifi_health = [ordered]@{
-            ac_usb_selective_suspend = $usbSuspendAc
-            usb_hub_power_off_count  = $usbPowerOffCount
-            usb_error_devices        = @($usbErrorDevices | Sort-Object -Unique)
-            oem_ndis_filters         = @($oemFilterHits)
-            wifi_power_warnings      = @($wifiPowerWarnings)
-            wifi_crashes_7d          = $wifiCrashCount
-            wifi_recoveries_7d       = $wifiRecoveryCount
-        }
-        appx            = @($appxAll | ForEach-Object { $_.Name } | Sort-Object -Unique)
-        services        = @($servicesAll | ForEach-Object {
-            [ordered]@{
-                name         = $_.Name
-                display_name = $_.DisplayName
-                start_mode   = $_.StartMode
-                state        = $_.State
-            }
-        } | Sort-Object { $_.name })
-        tasks           = @($tasksAll | ForEach-Object {
-            [ordered]@{
-                name  = (Protect-SanitizedText -Text $_.TaskName)
-                path  = (Protect-SanitizedText -Text $_.TaskPath)
-                state = $_.State.ToString()
-            }
-        } | Sort-Object { $_.name })
-        startup         = @($startupEntries | ForEach-Object {
-            [ordered]@{
-                name    = $_.Name
-                scope   = $_.Scope
-                enabled = $_.Enabled
-            }
-        } | Sort-Object { $_.name })
-        win32_trialware = @($win32Trialware | Sort-Object -Unique)
-        traps           = @($traps)
-    }
-
-    $sanitizedSnapshot = Protect-SanitizedObject -InputObject $snapshot
-    $json = $sanitizedSnapshot | ConvertTo-Json -Depth 6
-    Write-Utf8NoBomFile -Path $OutFile -Content $json
-    Write-Host ""
-    Write-Host ("  [SAVED] Sanitized offline snapshot written to: {0}" -f $OutFile) -ForegroundColor Green
-    Write-Host "          (Contains no username, SID, IP, MAC, or serial numbers.)" -ForegroundColor DarkGray
+if ($Json) {
+    Write-Output $jsonText
 }

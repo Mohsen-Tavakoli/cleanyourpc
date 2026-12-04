@@ -18,15 +18,16 @@ echo   [4] Read-Only PC Audit ^& Hidden Performance Traps Report
 echo   [5] Restore From Backup (Latest or All Sessions)
 echo   [6] CPU Boost Mode Switcher (Cool ^& Quiet / Balanced / Max Turbo)
 echo   [7] Safe Storage Cleanup (Preview / Clear %%TEMP%% ^& Windows Cache)
-echo   [8] USB ^& Wi-Fi Low-Jitter Tuner (Preview / Apply, Reversible)
+echo   [8] USB ^& Wi-Fi Low-Jitter Tuner (Preview / Apply / DNS+DoH, Reversible)
 echo   [9] Pre-Update Driver Backup ^& Rollback (100%% Offline pnputil)
+echo  [10] System Integrity Check ^& Repair (Safe DISM / SFC Helper)
 echo   [H] Beginner's Guide ^& Plain-English Glossary (Offline Help)
 echo   [0] Exit
 echo.
 echo   Tip: During review, press [I] on any item for a plain-English Info Card!
 echo.
 set "choice="
-set /p choice=Choose an option (0-9, or H): 
+set /p choice=Choose an option (0-10, or H): 
 
 if "%choice%"=="1" goto dryrun
 if "%choice%"=="2" goto apply
@@ -37,6 +38,7 @@ if "%choice%"=="6" goto cpuboost
 if "%choice%"=="7" goto storage
 if "%choice%"=="8" goto usbwifi
 if "%choice%"=="9" goto driverbackup
+if "%choice%"=="10" goto sysrepair
 if /I "%choice%"=="H" goto helpguide
 if "%choice%"=="0" goto end
 goto menu
@@ -131,15 +133,17 @@ echo.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DryRun
 echo.
 echo   [1] Apply USB ^& Wi-Fi Low-Jitter Tuning (Auto-Backup, keeps current DNS; requires Admin)
-echo   [2] Apply USB ^& Wi-Fi Tuning + Fast Cloudflare/Google DNS (Auto-Backup; requires Admin)
-echo   [3] Reset Wi-Fi DNS back to Automatic (DHCP) only (requires Admin)
-echo   [4] Back to main menu
+echo   [2] Benchmark DNS ^& Apply Tuning + Fastest DNS (Cloudflare/Google/Quad9; requires Admin)
+echo   [3] Apply Tuning + Fastest DNS + Native Win11 DoH (Encrypted DNS; requires Admin)
+echo   [4] Reset Wi-Fi DNS back to Automatic (DHCP) only (requires Admin)
+echo   [5] Back to main menu
 echo.
 set "uchoice="
-set /p uchoice=Choose USB/Wi-Fi option (1-4): 
+set /p uchoice=Choose USB/Wi-Fi option (1-5): 
 if "%uchoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1"
-if "%uchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DnsMode CloudflareGoogle
-if "%uchoice%"=="3" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -SkipUsbPower -SkipNdisFilters -SkipWifiProps -DnsMode DHCP
+if "%uchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DnsMode AutoBest -BenchmarkDns
+if "%uchoice%"=="3" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -DnsMode AutoBest -BenchmarkDns -EnableDoH
+if "%uchoice%"=="4" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\usb-wifi-tune.ps1" -SkipUsbPower -SkipNdisFilters -SkipWifiProps -DnsMode DHCP
 echo.
 pause
 goto menu
@@ -156,6 +160,24 @@ set "dchoice="
 set /p dchoice=Choose driver backup option (1-3): 
 if "%dchoice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\driver-backup.ps1" -Action Backup -CreateRestorePoint
 if "%dchoice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\driver-backup.ps1" -Action Restore
+echo.
+pause
+goto menu
+
+:sysrepair
+echo.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Check -DryRun
+echo.
+echo   [1] Quick Read-Only Health Check (DISM /CheckHealth; requires Admin)
+echo   [2] Deep Read-Only Scan (DISM /ScanHealth; requires Admin)
+echo   [3] Full Safe Repair (DISM /RestoreHealth + sfc /scannow; requires Admin)
+echo   [4] Back to main menu
+echo.
+set "r2choice="
+set /p r2choice=Choose integrity option (1-4): 
+if "%r2choice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Check
+if "%r2choice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Scan
+if "%r2choice%"=="3" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Repair
 echo.
 pause
 goto menu

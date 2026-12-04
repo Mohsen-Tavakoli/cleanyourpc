@@ -8,6 +8,7 @@ Subcommands:
     match <snapshot.json>    Cross-reference a saved PC audit snapshot against catalog/ and examples/.
     interactive <snap.json>  Walk 1-by-1 through bloat found in a snapshot and export a custom debloat.txt.
     compare <b.json> <a.json> Compare before/after snapshots (text, --markdown, or --json).
+    report <snap.json> [after] Generate a zero-dependency offline HTML health scorecard.
     guide                    Print the offline Beginner's Guide & Plain-English Glossary.
 """
 
@@ -35,6 +36,7 @@ from cyp_core import (  # noqa: E402,F401
     VALID_TWEAK_KINDS,
     VERSION,
     compare_snapshots,
+    compute_health_score,
     format_delta,
     is_protected,
     load_catalog_items,
@@ -48,6 +50,7 @@ from cyp_core import (  # noqa: E402,F401
     print_item_info_card,
     render_compare_markdown,
     render_compare_text,
+    render_html_report,
     run_interactive_session,
     validate_repo,
 )
@@ -135,6 +138,36 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    snap_path = Path(args.snapshot)
+    if not snap_path.is_file():
+        print(f"Snapshot file not found: {snap_path}", file=sys.stderr)
+        return 2
+    snap = json.loads(snap_path.read_text(encoding="utf-8-sig"))
+
+    after = None
+    if args.after:
+        after_path = Path(args.after)
+        if not after_path.is_file():
+            print(f"After snapshot file not found: {after_path}", file=sys.stderr)
+            return 2
+        after = json.loads(after_path.read_text(encoding="utf-8-sig"))
+
+    html_doc = render_html_report(snap, after=after, version=VERSION)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(html_doc, encoding="utf-8")
+        score_info = compute_health_score(after if after is not None else snap)
+        print(f"Saved offline HTML health scorecard to: {out_path} (Score: {score_info['score']}/100 - {score_info['grade']})")
+    else:
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write((html_doc + "\n").encode("utf-8"))
+        else:
+            print(html_doc)
+    return 0
+
+
 def cmd_guide(_args: argparse.Namespace) -> int:
     print_beginners_guide(version=VERSION)
     return 0
@@ -184,6 +217,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--markdown", action="store_true", help="Print ready-to-paste Markdown table for examples/")
     p_cmp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     p_cmp.set_defaults(func=cmd_compare)
+
+    p_rep = sub.add_parser("report", help="Generate a zero-dependency offline HTML health scorecard.")
+    p_rep.add_argument("snapshot", help="Path to audit snapshot JSON (or 'before' snapshot)")
+    p_rep.add_argument("after", nargs="?", help="Optional 'after' snapshot JSON for before-vs-after deltas")
+    p_rep.add_argument("--out", help="Output path for generated HTML report (prints to stdout if omitted)")
+    p_rep.set_defaults(func=cmd_report)
 
     return parser
 

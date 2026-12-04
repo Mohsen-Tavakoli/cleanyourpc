@@ -50,13 +50,17 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
             "tools/cleanup-storage.ps1",
             "tools/driver-backup.ps1",
             "tools/usb-wifi-tune.ps1",
+            "tools/system-repair.ps1",
             "tools/lib/common.ps1",
             "tools/lib/ui.ps1",
+            "tools/lib/engine.ps1",
+            "tools/lib/audit-checks.ps1",
             "tools/cleanyourpc.py",
             "tools/cyp_core/__init__.py",
             "tools/cyp_core/catalog.py",
             "tools/cyp_core/matcher.py",
             "tools/cyp_core/compare.py",
+            "tools/cyp_core/report.py",
             "tools/cyp_core/ui.py",
         ]
         for rel in required:
@@ -590,6 +594,94 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             self.assertEqual(js_res.returncode, 0, js_res.stderr)
             parsed = json.loads(js_res.stdout)
             self.assertEqual(parsed["deltas"]["c_free_gb"], 12.8)
+
+    def test_v070_win11_qol_tweaks_and_build_gating(self) -> None:
+        tweaks = {tw["id"]: tw for tw in cleanyourpc.load_tweaks_catalog()}
+        expected_ids = [
+            "tweak:disable-windows-recall",
+            "tweak:disable-edge-background-boost",
+            "tweak:classic-right-click-menu",
+            "tweak:explorer-open-to-this-pc",
+            "tweak:disable-mouse-acceleration",
+            "tweak:disable-sticky-keys-popup",
+            "tweak:disable-fast-startup",
+        ]
+        for tid in expected_ids:
+            self.assertIn(tid, tweaks, f"Missing expected v0.7.0 tweak: {tid}")
+        self.assertGreaterEqual(tweaks["tweak:disable-windows-recall"].get("min_build", 0), 26100)
+        self.assertEqual(tweaks["tweak:disable-fast-startup"]["actions"][0]["name"], "HiberbootEnabled")
+
+    def test_offline_html_health_scorecard_unit_and_cli_with_xss_escape(self) -> None:
+        before = {
+            "schema_version": 4,
+            "captured_at": "2026-12-04T10:00:00Z",
+            "os": {"caption": "Windows 11 Home", "build": 26300, "tag": "win11"},
+            "hardware": {"vendor": "TestOEM", "model": "<script>alert(1)</script>Laptop", "ram_gb": 16, "modern_standby": True},
+            "metrics": {"ram_total_gb": 16, "ram_free_gb": 4.2, "c_free_gb": 120.5, "c_free_pct": 25.0, "running_services": 140, "appx_count": 80, "startup_count": 12},
+            "storage_health": {"disks": [{"friendly_name": "NVMe SSD", "media_type": "SSD", "size_gb": 500, "health_status": "Healthy", "wear_pct": 12, "temperature_c": 38, "read_errors_total": 0, "write_errors_total": 0}], "requires_admin": False},
+            "battery_health": {"present": True, "charge_pct": 95, "design_capacity_mwh": 70000, "full_charge_capacity_mwh": 45000, "health_pct": 64.3, "requires_admin": False},
+            "gpu_codec_advisory": {"av1_hw_decode": False, "vp9_hw_decode": True, "gpus_checked": ["GTX 1660 Ti"], "recommendation": "Block AV1 only to keep VP9 hardware decode."},
+            "drivers": [{"role": "GPU", "device": "GTX 1660 Ti", "driver_version": "610.91", "driver_date": "2026-10-01", "status": "OK"}],
+            "pnp_errors": [],
+            "usb_wifi_health": {"usb_hub_power_off_count": 0, "oem_ndis_filters": []},
+            "wifi_event_health": {"window_hours": 72, "wlan_4003_count": 2, "firmware_crash_count": 0},
+            "process_summary": {"total_processes": 110, "top_ram": [{"name": "chrome", "instances": 10, "ram_mb": 1200, "cpu_sec": 300}], "top_cpu": [{"name": "chrome", "instances": 10, "ram_mb": 1200, "cpu_sec": 300}]},
+            "security_hygiene": {"alert_count": 0, "masquerading_bins": [], "unsigned_staging": [], "suspicious_scripts": [], "defender": {"active_antivirus": ["Windows Defender"]}, "defender_warnings": []},
+            "traps": ["Degraded battery <script>bad()</script>"],
+            "appx": ["Microsoft.BingNews"],
+            "services": [{"name": "DiagTrack", "start_mode": "Auto", "state": "Running"}],
+            "tasks": [],
+            "startup": [],
+        }
+        after = json.loads(json.dumps(before))
+        after["metrics"]["ram_free_gb"] = 8.9
+        after["metrics"]["running_services"] = 118
+        after["traps"] = []
+        after["wifi_event_health"]["wlan_4003_count"] = 0
+        after["appx"] = []
+        after["services"] = [{"name": "DiagTrack", "start_mode": "Disabled", "state": "Stopped"}]
+
+        score_before = cleanyourpc.compute_health_score(before)
+        score_after = cleanyourpc.compute_health_score(after)
+        self.assertLess(score_before["score"], score_after["score"])
+        self.assertEqual(score_after["grade"], "Healthy")
+
+        # Multi-disk check: unhealthy disk 2 must still trigger -20 even if disk 1 has high wear
+        multi_disk = json.loads(json.dumps(after))
+        multi_disk["storage_health"] = {
+            "disks": [
+                {"friendly_name": "SSD1", "health_status": "Healthy", "wear_pct": 85},
+                {"friendly_name": "SSD2", "health_status": "Warning", "wear_pct": 10},
+            ],
+            "requires_admin": False,
+        }
+        md_score = cleanyourpc.compute_health_score(multi_disk)
+        self.assertTrue(any("-20 (unhealthy storage disk)" in d for d in md_score["deductions"]))
+
+        html_single = cleanyourpc.render_html_report(before)
+        self.assertIn("CleanYourPC Health Scorecard", html_single)
+        self.assertIn("Modern Standby (S0ix)", html_single)
+        self.assertIn("Video Decode Advisory (AV1)", html_single)
+        self.assertNotIn("<script>alert(1)</script>", html_single, "HTML report must escape untrusted strings")
+        self.assertNotIn("<script>bad()</script>", html_single, "HTML report must escape trap strings")
+
+        with tempfile.TemporaryDirectory() as td:
+            bf = Path(td) / "before.json"
+            af = Path(td) / "after.json"
+            out_html = Path(td) / "scorecard.html"
+            bf.write_text(json.dumps(before), encoding="utf-8")
+            af.write_text(json.dumps(after), encoding="utf-8")
+
+            res = subprocess.run(
+                [sys.executable, str(CLI_SCRIPT), "report", str(bf), str(af), "--out", str(out_html)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(out_html.is_file())
+            rendered = out_html.read_text(encoding="utf-8")
+            self.assertIn("Before vs. After Cleanup", rendered)
+            self.assertIn("+4.7 GB", rendered)
 
 
 if __name__ == "__main__":

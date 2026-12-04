@@ -89,3 +89,18 @@ Before updating **GPU, Wi-Fi, Bluetooth, or Chipset** drivers, always take a 2-l
    - Run `CleanYourPC.bat` → **`[9]`** → **`[2]` Restore Latest Offline Driver Backup**
    - *(Or in Admin PowerShell: `.\tools\driver-backup.ps1 -Action Restore -OpenSystemRestore`)*
    - Re-installs the exact backed-up `.inf` packages via `pnputil /add-driver ... /install` and optionally opens Windows System Restore (`rstrui.exe`).
+
+---
+
+## 6. DNS Latency Benchmarking, Native Windows 11 DoH & YouTube AV1 Stutter
+
+### DNS Resolver Peering Matters (`-BenchmarkDns` + `-EnableDoH`)
+- Even on the same ISP, one public DNS resolver can have local edge peering (`10–15 ms`) while another spikes to `300–500+ ms`.
+- Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\usb-wifi-tune.ps1 -DryRun -BenchmarkDns` to benchmark **Cloudflare (`1.1.1.1`)**, **Google (`8.8.8.8`)**, and **Quad9 (`9.9.9.9`)** on your connection (IPv4 & IPv6) before applying.
+- On **Windows 11 (Build ≥ 22000)**, pass **`-DnsMode AutoBest -EnableDoH`** to automatically pick the fastest resolver and turn on Windows' built-in encrypted **DNS-over-HTTPS (AutoUpgrade)** — backed up to `usb-wifi.json` and 1-click reversible via `tools\restore.ps1`.
+
+### Live Stream Jitter on Good Wi-Fi? Check Video Codec (`av01` vs `vp09`)!
+- If your gateway ping is clean (`< 10 ms`, `0%` loss) yet YouTube 1080p60/4K streams still jitter and drop thousands of frames, right-click the video → **Stats for nerds** and check **Codecs**.
+- GPUs older than NVIDIA RTX 30 / AMD RX 6000 / Intel 11th Gen (e.g., GTX 10/16, RTX 20, Ryzen 4000/5000 Vega iGPUs) hardware-decode **VP9** and **H.264**, **not AV1 (`av01`)** — forcing Chrome to software-decode AV1 on the CPU.
+- `tools\audit.ps1` automatically checks for this 100% offline. Blocking **AV1 only** (leaving VP9 enabled for 1440p60/4K60, e.g. via open-source `enhanced-h264ify` with only **Block AV1** checked) shifts decoding back to your GPU's hardware video decoder and drops CPU load dramatically.
+

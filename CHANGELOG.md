@@ -2,6 +2,30 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.7.0] — 2026-12-04
+
+### Added
+- **Zero-Rescan Architecture, Native PowerShell `-Json` & AI-Model DX (`#14`):**
+  - Extracted core scan, snapshot-loading, targeted-apply, matching, and backup/apply helpers into `tools/lib/engine.ps1` and modularized audit checks into `tools/lib/audit-checks.ps1`.
+  - Added **`-FromSnapshot <snapshot.json>`** to `tools/cleanyourpc.ps1` so preview/matching reuses an existing `audit.ps1` snapshot without re-querying the entire OS.
+  - Optimized `-ApplyProfile` with fast **targeted lookups** (queries only the target types/items in the approved plan file rather than re-scanning every service, task, and Store app).
+  - Added interactive **Dry-Run → Save Plan / Apply** handoff so human users don't have to walk through a full scan and 1-by-1 review twice.
+  - Added native PowerShell **`-Json`** output to both `tools/audit.ps1` and `tools/cleanyourpc.ps1 -NonInteractive` (zero Python required on stock Windows 10/11), documented exact `.plan.txt` syntax and `ExecutionPolicy Bypass` commands in `PROMPT.md` & `AGENTS.md`, removed global `$ErrorActionPreference = 'SilentlyContinue'` in `audit.ps1`, and added **Modern Standby (S0ix)** awareness for Microsoft Surface & thin-and-light ultrabooks.
+- **Hardware Wear, Offline GPU AV1 Decode Advisory & 72h Wi-Fi Event Audit (`#8`, snapshot `schema_version: 4`):**
+  - **SSD / NVMe SMART Health** (`storage_health` via `Get-PhysicalDisk` & `Get-StorageReliabilityCounter`) and **Laptop Battery Health** (`battery_health` via `BatteryStaticData`/`BatteryFullChargedCapacity`), both with explicit `requires_admin` + `Win32_Battery` fallbacks when run non-elevated.
+  - **Offline GPU AV1 Hardware-Decode Advisory** (`gpu_codec_advisory`): detects pre-RTX 30 / pre-RDNA2 / pre-11th-gen GPUs lacking AV1 hardware decode and recommends blocking AV1 only (preserving hardware-decoded VP9 for 1080p60/4K).
+  - **72-Hour Wi-Fi Drop & Driver Reset Event Audit** (`wifi_event_health`): scans System & WLAN-AutoConfig logs for Event `4003`, miniport halt `8000`, and firmware resets `5002`/`5005`/`5007`.
+- **Read-Only Task Manager Summary & Security Hygiene Scanner (`#9`):**
+  - Added `process_summary` (Top 5 RAM & Top 5 CPU processes) and 100% read-only `security_hygiene` checks (masquerading Windows system binaries, unsigned `.exe` in staging/Temp paths, encoded/hidden script persistence across processes/Startup/Scheduled Tasks, and Antivirus/Defender health + broad exclusions — explicitly noting it never auto-kills processes and does not replace antivirus).
+- **7 New Reversible Win11 24H2/25H2 & Gaming/QoL Tweaks (`#10`, now `26` tweaks):**
+  - `tweak:disable-windows-recall` (`min_build: 26100`), `tweak:disable-edge-background-boost`, `tweak:classic-right-click-menu` (with clean `(Default)` CLSID key rollback in `tools/restore.ps1`), `tweak:explorer-open-to-this-pc`, `tweak:disable-mouse-acceleration`, `tweak:disable-sticky-keys-popup`, and `tweak:disable-fast-startup` (`HiberbootEnabled = 0`, keeping full Hibernation intact).
+- **Native Windows 11 DoH & Live DNS Latency Benchmark (`#11`):**
+  - Added opt-in **`-EnableDoH`** (Windows 11 Build `>= 22000` `Set-DnsClientDohServerAddress` AutoUpgrade) and **`-BenchmarkDns` / `-DnsMode AutoBest`** (IPv4/IPv6 latency comparison across Cloudflare, Google, and Quad9 with graceful offline fallback to `CloudflareGoogle`) to `tools/usb-wifi-tune.ps1`, with full `doh_before` rollback in `tools/restore.ps1`.
+- **Zero-Dependency Offline HTML Health Scorecard (`#12`):**
+  - Added `tools/cyp_core/report.py` and `cleanyourpc.py report <snapshot.json> [after.json] --out report.html` generating a single-file, XSS-escaped, dark-mode offline HTML health scorecard with computed 0–100 health score, optional Before vs. After deltas, hardware wear, drivers, Wi-Fi telemetry, and security hygiene summary.
+- **Safe Windows System Integrity Check & Repair Helper (`#13`):**
+  - Added `tools/system-repair.ps1` (`-Mode Check | Scan | Repair`, `-DryRun`, sanitized logging) using only official Windows `DISM` and `sfc /scannow`, wired into `CleanYourPC.bat` as option **`[10]`**.
+
 ## [0.6.0] — 2026-11-30
 
 ### Added

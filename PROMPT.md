@@ -1,8 +1,8 @@
 # CleanYourPC — AI Assistant Runbook (`PROMPT.md`)
 
-Paste this prompt into **Antigravity**, **Claude Code**, **Codex**, or another coding assistant with shell access on any **Windows 10 or Windows 11** PC (Dell, Lenovo, ASUS, Acer, HP, MSI, Surface, or custom desktop).
+Paste this prompt into **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, or **Cursor** with shell access on any **Windows 10 or Windows 11** PC (Dell, Lenovo, ASUS, Acer, HP, MSI, Microsoft Surface, or custom desktop).
 
-Prefer running completely offline with zero AI? Just double-click **[CleanYourPC.bat](CleanYourPC.bat)**.
+Prefer running completely offline with zero AI? Double-click **[CleanYourPC.bat](CleanYourPC.bat)**.
 
 ---
 
@@ -10,9 +10,19 @@ I want to audit and safely clean/optimize my Windows PC (Windows 10 or 11), step
 
 If this repo is not cloned yet, clone it first so `catalog/protected.json`, `catalog/tweaks.json`, `tools/audit.ps1`, `tools/cleanyourpc.ps1`, and `tools/restore.ps1` keep their safety guardrails.
 
-### 1. Read-Only Audit & Discovery (Offline + Online)
-- Run `.\tools\audit.ps1 -SaveSnapshot` to capture OS build, hardware model, BIOS version/date, RAM, running services, Appx count, and hidden performance traps (AC PCIe ASPM, locked AC Min CPU %, GameDVR, Bing Start Search, external monitor over HDMI).
-- Run `.\tools\cleanyourpc.ps1 -NonInteractive -IncludeUnknown` (or `python tools/cleanyourpc.py match <snapshot.json> --include-unknown --json`) to cross-reference what is actually installed on this PC against `catalog/`, `catalog/tweaks.json`, and `examples/`.
+> **Windows Shell Note:** Always invoke PowerShell scripts with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...` so fresh Windows PCs with default `Restricted` ExecutionPolicy work on the first try. **Zero Python is required on Windows** (avoid calling `python3` on stock Windows, where it opens the Microsoft Store stub) — both `audit.ps1` and `cleanyourpc.ps1` emit structured JSON natively via `-Json`.
+
+### 1. Single-Pass Read-Only Audit & Discovery (No Redundant Re-Scans!)
+- **Step 1a — Capture one read-only snapshot** (prints a concise ~60-line summary while saving the complete sanitized JSON to disk — hardware, Modern Standby S0ix status, SSD SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, driver age, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomalies, and performance traps; add `-Json` only if you want the full JSON streamed to stdout):
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json
+  ```
+  *(Note: if `storage_health.requires_admin` or `battery_health.requires_admin` is `true` on a non-Admin run, tell the user SMART wear % / battery mWh requires running elevated rather than reporting those sensors as absent.)*
+- **Step 1b — Match against `catalog/` & `tweaks.json` by reusing that snapshot** (instant, zero OS re-scan, machine-readable JSON):
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json
+  ```
+  Each returned item already includes its exact `plan_line` (e.g., `appx:Microsoft.BingNews`, `service:MapsBroker`, `tweak:disable-bing-start-search`).
 - **When you have internet access (Online Agentic Superpowers):**
   - Research any **uncataloged** OEM apps, services, or startup entries surfaced by `-IncludeUnknown` so you can tell me with confidence whether each one is bloat or load-bearing hardware software.
   - Check whether my motherboard/laptop **BIOS** or **AMD/Intel/NVIDIA drivers** are severely outdated (e.g., 2+ years behind) and share official vendor links only.
@@ -25,29 +35,53 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   - Controller drivers: `GameInputRedistService`, `GameInputSvc`, and `XboxService` (Microsoft GameInput support — NOT Xbox app bloat!).
   - Multi-vendor hardware/fan/thermal/audio/Fn bridges (`AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSystemEventUtility`, `SurfaceService`, `ipfsvc`, `dptftcs`, `RtkAudioUniversalService`, `DolbyDAXAPI`, `DtsApo4Service`, `NVDisplay.ContainerLocalSystem`, `AMD External Events Utility`).
   - User data folders (never delete `C:\Users\<user>\OneDrive` files) or Windows Hibernation.
+- **Read-Only Security Hygiene:** If `security_hygiene.alert_count > 0`, report findings clearly to the user — never auto-kill processes and remind the user it does not replace dedicated antivirus.
 
 ### 3. Walk Through Choices & Apply Through the Guardrailed Engine
 - Present detected items grouped into:
-  1. **Safe Bloat & Safe Universal Tweaks** (telemetry, promo apps, Bing search, GameDVR, detected OEM AC power traps)
-  2. **Optional / User Choice** (OneDrive, Phone Link, Outlook/Mail, Xbox Game Pass, OEM hubs, Snappy UI animations)
+  1. **Safe Bloat & Safe Universal Tweaks** (telemetry, promo apps, Bing search, Edge Startup Boost, GameDVR, Sticky Keys popup, detected OEM AC power traps)
+  2. **Optional / User Choice** (OneDrive, Phone Link, Outlook/Mail, Xbox Game Pass, OEM hubs, Snappy UI, Win11 Recall / Classic Right-Click / Fast Startup / Mouse Acceleration)
   3. **Uncataloged Apps / Startup Items** (with your plain-English findings for each)
 - Wait for my explicit confirmation of which items to disable/apply.
-- Write my approved items to a local plan file (e.g., `my-pc.plan.txt`) and apply it **through CleanYourPC's engine** so automatic backups and double-checked `protected.json` guardrails stay enforced:
-  - Preview first: `.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -DryRun`
-  - Apply user-scope items (or all items if elevated): `.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile`
-  - If Administrator privileges are needed for Windows Services, System Tasks, or HKLM/Power tweaks, give me that single copy-pasteable command to run in an Admin Terminal.
+- Write my approved `plan_line` entries to a local plan file (`my-pc.plan.txt`) using this exact format (one target per line; `#` comments are ignored; spaces in service/task names are supported):
+  ```text
+  # Approved CleanYourPC plan (generated from audit snapshot)
+  appx:Microsoft.BingNews
+  service:MapsBroker
+  task:Microsoft Compatibility Appraiser
+  startup:OneDrive
+  tweak:disable-bing-start-search
+  tweak:disable-edge-background-boost
+  ```
+- Apply **through CleanYourPC's engine** (uses fast targeted lookups for only the items in the plan — no redundant full-PC re-scan, automatic JSON backup, double-checked `protected.json`):
+  ```powershell
+  # Preview first (zero changes):
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -DryRun
 
-### 4. Optional Power, Storage, USB/Wi-Fi & Driver Tuning (Ask First)
-- **CPU Boost Mode:** Check current state with `.\tools\cpu-boost.ps1 -Mode Status`. If the user wants cooler/quieter fans on a laptop, offer `EfficientAggressive` or `Disabled` (instant, zero third-party tools, reversible via `-Mode Aggressive`).
-- **Safe Storage Cleanup:** Preview recoverable space with `.\tools\cleanup-storage.ps1 -DryRun` before offering `%TEMP%` or Admin `DISM /StartComponentCleanup`.
-- **USB Dropouts & Wi-Fi Jitter:** Preview changes with `.\tools\usb-wifi-tune.ps1 -DryRun` (reversible via `.\tools\restore.ps1`) and consult `docs/USB-AND-WIFI-HEALTH.md` for physical USB controller splitting, Wi-Fi 7/6 interop, and mesh/browser checks.
-- **Pre-Update Driver Backup:** Before recommending any GPU, Wi-Fi, Bluetooth, or Chipset driver update, advise running `.\tools\driver-backup.ps1 -Action Backup -CreateRestorePoint` (100% offline `pnputil` backup & rollback).
-- **GPU Undervolting:** Never auto-edit MSI Afterburner configs. If the user asks about GPU heat/noise, follow `docs/GPU-UNDERVOLT.md` and run read-only `nvidia-smi` telemetry checks to distinguish power throttling from thermal throttling.
+  # Apply (if Administrator privileges are needed for Services, System Tasks, or HKLM/Power tweaks, give me this single command for an Admin Terminal):
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+  ```
 
-### 5. Verify & Optional Community Profile
-- After rebooting, re-run `.\tools\audit.ps1 -SaveSnapshot` and run `python3 tools/cleanyourpc.py compare <before.json> <after.json> --markdown` to generate an exact Before vs. After summary.
+### 4. Optional Power, Storage, USB/Wi-Fi/DoH, Integrity & Driver Tuning (Ask First)
+- **CPU Boost Mode:** `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpu-boost.ps1 -Mode Status` (offer `EfficientAggressive` or `Disabled` for cooler/quieter laptop fans).
+- **Safe Storage Cleanup:** `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanup-storage.ps1 -DryRun` before offering `%TEMP%` or Admin `DISM /StartComponentCleanup`.
+- **USB Dropouts, Wi-Fi Jitter, DNS Benchmark & Native Win11 DoH:** Preview with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\usb-wifi-tune.ps1 -DryRun -BenchmarkDns` (reversible via `tools\restore.ps1`; supports `-DnsMode AutoBest -EnableDoH` on Windows 11). See `docs/USB-AND-WIFI-HEALTH.md`.
+- **Pre-Update Driver Backup:** Before recommending GPU/Wi-Fi/BT/Chipset updates, advise `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\driver-backup.ps1 -Action Backup -CreateRestorePoint`.
+- **Safe Windows Integrity Check/Repair (DISM + SFC):** Preview with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\system-repair.ps1 -Mode Check -DryRun` (or `-Mode Repair` in Admin PowerShell if component corruption is suspected).
+- **GPU Undervolting:** Never auto-edit MSI Afterburner configs. Follow `docs/GPU-UNDERVOLT.md` and use read-only `nvidia-smi`.
+
+### 5. Verify & Optional Offline HTML Scorecard / Community Profile
+- After rebooting, capture an after snapshot:
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\after.json
+  ```
+- If Python 3 is installed, generate a Before vs. After Markdown summary and offline HTML scorecard:
+  ```powershell
+  python .\tools\cleanyourpc.py compare .\snapshots\before.json .\snapshots\after.json --markdown
+  python .\tools\cleanyourpc.py report .\snapshots\before.json .\snapshots\after.json --out .\snapshots\scorecard.html
+  ```
 - If I want to contribute this tested PC to `examples/`, copy `examples/_template/` into `examples/<brand-model>/`, strip **all** personal data (usernames, SIDs, local paths, LAN IPs, MAC addresses, serial numbers), and verify everything passes:
-  ```bash
-  python3 tools/cleanyourpc.py validate
-  python3 -m unittest discover -s tests -v
+  ```powershell
+  python .\tools\cleanyourpc.py validate
+  python -m unittest discover -s .\tests -v
   ```

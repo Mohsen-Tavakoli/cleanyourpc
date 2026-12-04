@@ -173,12 +173,36 @@ foreach ($dir in $targetDirs) {
         try {
             if (-not $r.HasValue) {
                 if (Test-Path $r.Path) {
-                    Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction SilentlyContinue
-                    Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
+                    if ($r.Name -eq '(Default)') {
+                        $keyExistedBefore = ($r.PSObject.Properties['KeyExisted'] -and [bool]$r.KeyExisted)
+                        $kObj = Get-Item -Path $r.Path -ErrorAction Stop
+                        if (-not $keyExistedBefore -and $kObj.SubKeyCount -eq 0 -and $kObj.ValueCount -le 1) {
+                            Remove-Item -Path $r.Path -Force -ErrorAction Stop
+                            $parentKey = Split-Path -Parent $r.Path
+                            if ($parentKey -and (Test-Path $parentKey)) {
+                                $pObj = Get-Item -Path $parentKey -ErrorAction SilentlyContinue
+                                if ($pObj -and $pObj.SubKeyCount -eq 0 -and $pObj.ValueCount -eq 0) {
+                                    Remove-Item -Path $parentKey -Force -ErrorAction SilentlyContinue
+                                }
+                            }
+                            Write-RestoreLog ("  [REG] Removed added key {0}" -f $r.Path) 'Green'
+                        } else {
+                            # Key pre-existed or has sibling values/subkeys: clear only the (Default) value
+                            Remove-ItemProperty -Path $r.Path -Name '(Default)' -ErrorAction Stop
+                            Write-RestoreLog ("  [REG] Cleared added (Default) value on {0}" -f $r.Path) 'Green'
+                        }
+                    } else {
+                        Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction Stop
+                        Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
+                    }
                 }
             } else {
                 if (-not (Test-Path $r.Path)) { New-Item -Path $r.Path -Force | Out-Null }
-                New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $r.Type -Force -ErrorAction Stop | Out-Null
+                if ($r.Name -eq '(Default)') {
+                    Set-ItemProperty -Path $r.Path -Name '(Default)' -Value $r.Value -ErrorAction Stop
+                } else {
+                    New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $r.Type -Force -ErrorAction Stop | Out-Null
+                }
                 Write-RestoreLog ("  [REG] Restored {0}\{1} = {2}" -f $r.Path, $r.Name, $r.Value) 'Green'
             }
         } catch {
@@ -194,9 +218,13 @@ foreach ($dir in $targetDirs) {
         } else {
             $touchedGuids = @{}
             foreach ($p in $powerEntries) {
-                powercfg /setacvalueindex $p.SchemeGuid $p.Subgroup $p.Setting $p.PreviousACValue | Out-Null
-                $touchedGuids[$p.SchemeGuid] = $true
-                Write-RestoreLog ("  [POWER] Restored {0}/{1} AC={2}" -f $p.Subgroup, $p.Setting, $p.PreviousACValue) 'Green'
+                $pcOut = powercfg /setacvalueindex $p.SchemeGuid $p.Subgroup $p.Setting $p.PreviousACValue 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    Write-RestoreLog ("  [WARN] Could not restore {0}/{1}: {2}" -f $p.Subgroup, $p.Setting, $pcOut) 'Yellow'
+                } else {
+                    $touchedGuids[$p.SchemeGuid] = $true
+                    Write-RestoreLog ("  [POWER] Restored {0}/{1} AC={2}" -f $p.Subgroup, $p.Setting, $p.PreviousACValue) 'Green'
+                }
             }
             foreach ($g in $touchedGuids.Keys) { powercfg /setactive $g | Out-Null }
         }
@@ -279,6 +307,27 @@ foreach ($dir in $targetDirs) {
                         Write-RestoreLog ("  [DNS] Restored DNS on '{0}' (IPv4={1}, IPv6={2})." -f $uw.dns.AdapterName, $uw.dns.IPv4Mode, $uw.dns.IPv6Mode) 'Green'
                     } catch {
                         Write-RestoreLog ("  [WARN] Could not restore DNS: {0}" -f $_.Exception.Message) 'Yellow'
+                    }
+                }
+
+                # Restore native Windows 11 DoH AutoUpgrade settings if backed up
+                if ($uw.PSObject.Properties['doh_before'] -and @($uw.doh_before).Count -gt 0) {
+                    if (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue) {
+                        foreach ($dh in @($uw.doh_before)) {
+                            if (-not $dh.ServerAddress) { continue }
+                            try {
+                                if ($dh.Existed) {
+                                    Set-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -DohTemplate $dh.DohTemplate -AutoUpgrade ([bool]$dh.AutoUpgrade) -AllowFallbackToUdp ([bool]$dh.AllowFallbackToUdp) -ErrorAction Stop
+                                    Write-RestoreLog ("  [DOH] Restored DoH {0} (AutoUpgrade={1})" -f $dh.ServerAddress, $dh.AutoUpgrade) 'Green'
+                                } else {
+                                    Remove-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -ErrorAction Stop
+                                    Write-RestoreLog ("  [DOH] Removed added DoH entry {0}" -f $dh.ServerAddress) 'Green'
+                                }
+                            } catch {
+                                Write-RestoreLog ("  [WARN] Could not restore DoH {0}: {1}" -f $dh.ServerAddress, $_.Exception.Message) 'Yellow'
+                            }
+                        }
+                        Clear-DnsClientCache -ErrorAction SilentlyContinue
                     }
                 }
 
