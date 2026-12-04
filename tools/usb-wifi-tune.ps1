@@ -11,8 +11,10 @@
          from the active Wi-Fi adapter (or mismatched non-Realtek adapters).
       3. Applies low-jitter Wi-Fi advanced properties when supported by the adapter driver:
          MIMO Power Save Mode -> No SMPS, Packet Coalescing -> Disabled, Prefer 5GHz (preserving 6GHz), Lowest Roaming.
-      4. Optional DNS switcher (-DnsMode CloudflareGoogle | GoogleCloudflare | Quad9 | DHCP),
+      4. Optional DNS switcher (-DnsMode AutoBest | CloudflareGoogle | GoogleCloudflare | Quad9 | DHCP),
          off by default (-DnsMode Keep) so your current DNS is untouched unless explicitly requested.
+         Supports -BenchmarkDns (optional live IPv4/IPv6 latency probe; gracefully skipped offline)
+         and -EnableDoH (native Windows 11 Build >= 22000 DNS-over-HTTPS AutoUpgrade, backed up & reversible).
          Records exact DHCP vs. Static mode separately for IPv4 and IPv6 so restore never hardcodes DHCP IPs.
 .PARAMETER DryRun
     Preview every detected USB/Wi-Fi change without writing backups or modifying the system.
@@ -27,7 +29,12 @@
 .PARAMETER SkipWifiProps
     Skip Wi-Fi advanced property tuning.
 .PARAMETER DnsMode
-    Keep (default, leaves DNS untouched), CloudflareGoogle, GoogleCloudflare, Quad9, or DHCP.
+    Keep (default, leaves DNS untouched), AutoBest (benchmarks & picks fastest, Cloudflare fallback offline),
+    CloudflareGoogle, GoogleCloudflare, Quad9, or DHCP.
+.PARAMETER BenchmarkDns
+    Run an optional live IPv4/IPv6 latency benchmark across Cloudflare, Google, and Quad9 (gracefully skipped offline).
+.PARAMETER EnableDoH
+    Enable native Windows 11 DNS-over-HTTPS (AutoUpgrade) for the selected DNS servers (backed up & reversible).
 #>
 param(
     [switch]$DryRun,
@@ -36,8 +43,10 @@ param(
     [switch]$SkipUsbPower,
     [switch]$SkipNdisFilters,
     [switch]$SkipWifiProps,
-    [ValidateSet('Keep', 'CloudflareGoogle', 'GoogleCloudflare', 'Quad9', 'DHCP')]
-    [string]$DnsMode = 'Keep'
+    [ValidateSet('Keep', 'AutoBest', 'CloudflareGoogle', 'GoogleCloudflare', 'Quad9', 'DHCP')]
+    [string]$DnsMode = 'Keep',
+    [switch]$BenchmarkDns,
+    [switch]$EnableDoH
 )
 
 $ErrorActionPreference = 'Continue'
@@ -46,6 +55,110 @@ $ErrorActionPreference = 'Continue'
 $RepoRoot           = Get-CleanYourPCRepoRoot
 $CleanYourPCVersion = Get-CleanYourPCVersion
 $isAdmin            = Test-IsAdministrator
+$osObj              = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$osBuild            = if ($osObj) { [int]$osObj.BuildNumber } else { 0 }
+
+$script:DohTemplateMap = @{
+    '1.1.1.1'              = 'https://cloudflare-dns.com/dns-query'
+    '1.0.0.1'              = 'https://cloudflare-dns.com/dns-query'
+    '2606:4700:4700::1111' = 'https://cloudflare-dns.com/dns-query'
+    '2606:4700:4700::1001' = 'https://cloudflare-dns.com/dns-query'
+    '8.8.8.8'              = 'https://dns.google/dns-query'
+    '8.8.4.4'              = 'https://dns.google/dns-query'
+    '2001:4860:4860::8888' = 'https://dns.google/dns-query'
+    '2001:4860:4860::8844' = 'https://dns.google/dns-query'
+    '9.9.9.9'              = 'https://dns.quad9.net/dns-query'
+    '149.112.112.112'      = 'https://dns.quad9.net/dns-query'
+    '2620:fe::fe'          = 'https://dns.quad9.net/dns-query'
+    '2620:fe::9'           = 'https://dns.quad9.net/dns-query'
+}
+
+function Invoke-DnsLatencyBenchmark {
+    Write-Host "  [DNS Benchmark] Testing IPv4 & IPv6 resolver latency (Cloudflare / Google / Quad9)..." -ForegroundColor Cyan
+    # Pre-load DnsClient module before timing so the first provider does not pay cold-load latency (~400ms)
+    Import-Module DnsClient -ErrorAction SilentlyContinue | Out-Null
+    try { $null = Resolve-DnsName -Name 'example.com' -Server '1.1.1.1' -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction SilentlyContinue } catch {}
+
+    $providers = @(
+        @{ Name = 'CloudflareGoogle'; Label = 'Cloudflare (1.1.1.1)'; V4 = '1.1.1.1'; V6 = '2606:4700:4700::1111' },
+        @{ Name = 'GoogleCloudflare'; Label = 'Google     (8.8.8.8)'; V4 = '8.8.8.8'; V6 = '2001:4860:4860::8888' },
+        @{ Name = 'Quad9';            Label = 'Quad9      (9.9.9.9)'; V4 = '9.9.9.9'; V6 = '2620:fe::fe' }
+    )
+    $results = @()
+    foreach ($p in $providers) {
+        $v4Times = @()
+        foreach ($dom in @('cloudflare.com', 'microsoft.com', 'github.com')) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            try {
+                $null = Resolve-DnsName -Name $dom -Server $p.V4 -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction Stop
+                $sw.Stop()
+                $v4Times += [int]$sw.ElapsedMilliseconds
+            } catch {
+                $sw.Stop()
+            }
+        }
+        $v6Ms = $null
+        $sw6 = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $null = Resolve-DnsName -Name 'cloudflare.com' -Server $p.V6 -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction Stop
+            $sw6.Stop()
+            $v6Ms = [int]$sw6.ElapsedMilliseconds
+        } catch {
+            $sw6.Stop()
+        }
+        $medV4 = $null
+        if ($v4Times.Count -gt 0) {
+            $sorted = @($v4Times | Sort-Object)
+            $medV4 = $sorted[[math]::Floor($sorted.Count / 2)]
+        }
+        $v4Txt = if ($null -ne $medV4) { "${medV4} ms" } else { 'offline/timeout' }
+        $v6Txt = if ($null -ne $v6Ms) { "${v6Ms} ms" } else { 'n/a' }
+        Write-Host ("    {0}  |  IPv4 median: {1,-15}  |  IPv6: {2}" -f $p.Label, $v4Txt, $v6Txt) -ForegroundColor Gray
+        $results += [PSCustomObject]@{ Name = $p.Name; AvgV4 = $medV4; V6Ms = $v6Ms }
+    }
+    $valid = @($results | Where-Object { $null -ne $_.AvgV4 } | Sort-Object AvgV4)
+    if ($valid.Count -gt 0) {
+        Write-Host ("    Fastest detected: {0} ({1} ms)" -f $valid[0].Name, $valid[0].AvgV4) -ForegroundColor Green
+        return $valid[0].Name
+    }
+    Write-Host "    [INFO] No live DNS responses (PC appears offline). Defaulting to CloudflareGoogle." -ForegroundColor DarkGray
+    return 'CloudflareGoogle'
+}
+
+function Get-DohBackupEntries {
+    param([string[]]$Servers)
+    $entries = @()
+    if (-not (Get-Command Get-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) { return @() }
+    $existingMap = @{}
+    try {
+        foreach ($row in @(Get-DnsClientDohServerAddress -ErrorAction Stop)) {
+            if ($row.ServerAddress) { $existingMap[$row.ServerAddress.ToLowerInvariant()] = $row }
+        }
+    } catch {}
+    foreach ($srv in $Servers) {
+        if (-not $srv) { continue }
+        $k = $srv.ToLowerInvariant()
+        if ($existingMap.ContainsKey($k)) {
+            $e = $existingMap[$k]
+            $entries += [ordered]@{
+                ServerAddress      = $srv
+                Existed            = $true
+                DohTemplate        = "$($e.DohTemplate)"
+                AutoUpgrade        = [bool]$e.AutoUpgrade
+                AllowFallbackToUdp = [bool]$e.AllowFallbackToUdp
+            }
+        } else {
+            $entries += [ordered]@{
+                ServerAddress      = $srv
+                Existed            = $false
+                DohTemplate        = if ($script:DohTemplateMap.ContainsKey($k)) { $script:DohTemplateMap[$k] } else { '' }
+                AutoUpgrade        = $false
+                AllowFallbackToUdp = $true
+            }
+        }
+    }
+    return @($entries)
+}
 
 function Get-AdapterDnsState {
     param($Adapter)
@@ -79,7 +192,7 @@ function Get-AdapterDnsState {
 Write-Host "========================================================================" -ForegroundColor Cyan
 Write-Host ("  CleanYourPC v{0} — USB Dropout & Wi-Fi Low-Jitter Tuner (Reversible)" -f $CleanYourPCVersion) -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host ("  Mode: {0} | Admin: {1} | DNS: {2}" -f ($(if ($DryRun) { 'DRY-RUN (Preview Only)' } else { 'APPLY (With Auto-Backup)' }), $isAdmin, $DnsMode)) -ForegroundColor DarkGray
+Write-Host ("  Mode: {0} | Admin: {1} | DNS: {2} | DoH: {3}" -f ($(if ($DryRun) { 'DRY-RUN (Preview Only)' } else { 'APPLY (With Auto-Backup)' }), $isAdmin, $DnsMode, $EnableDoH)) -ForegroundColor DarkGray
 Write-Host ""
 
 # --- 1. Detect active Wi-Fi adapter ---
@@ -202,12 +315,21 @@ if (-not $SkipWifiProps -and $wifi) {
     } catch {}
 }
 
-# --- 5. Plan Optional DNS Switch (independent IPv4/IPv6 + DHCP vs Static awareness) ---
+# --- 5. Plan Optional DNS Switch & Native Win11 DoH (independent IPv4/IPv6 + DHCP vs Static) ---
+$resolvedDnsMode = $DnsMode
+if ($BenchmarkDns -or $DnsMode -eq 'AutoBest') {
+    $bestMode = Invoke-DnsLatencyBenchmark
+    if ($DnsMode -eq 'AutoBest') {
+        $resolvedDnsMode = $bestMode
+    }
+}
+
 $plannedDns = $null
-if ($DnsMode -ne 'Keep' -and $wifi) {
+$plannedDohServers = @()
+if ($resolvedDnsMode -ne 'Keep' -and $wifi) {
     $v4New = @()
     $v6New = @()
-    switch ($DnsMode) {
+    switch ($resolvedDnsMode) {
         'CloudflareGoogle' {
             $v4New = @('1.1.1.1', '8.8.8.8')
             $v6New = @('2606:4700:4700::1111', '2001:4860:4860::8888')
@@ -228,15 +350,37 @@ if ($DnsMode -ne 'Keep' -and $wifi) {
     $prevDnsState = Get-AdapterDnsState -Adapter $wifi
     $plannedDns = [PSCustomObject]@{
         AdapterName   = $wifi.Name
-        Mode          = $DnsMode
+        Mode          = $resolvedDnsMode
         NewIPv4       = $v4New
         NewIPv6       = $v6New
         PreviousState = $prevDnsState
     }
+    if ($EnableDoH -and $resolvedDnsMode -ne 'DHCP') {
+        if ($osBuild -ge 22000 -and (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) {
+            $plannedDohServers = @($v4New + $v6New)
+        } else {
+            Write-Host "  [INFO] Native DNS-over-HTTPS (-EnableDoH) requires Windows 11 (Build >= 22000); skipping DoH." -ForegroundColor DarkGray
+        }
+    }
+} elseif ($EnableDoH -and $wifi) {
+    # Allow -EnableDoH against already-configured Cloudflare/Google/Quad9 static DNS
+    if ($osBuild -ge 22000 -and (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue)) {
+        $curState = Get-AdapterDnsState -Adapter $wifi
+        foreach ($srv in @($curState.IPv4Servers + $curState.IPv6Servers)) {
+            if ($srv -and $script:DohTemplateMap.ContainsKey($srv.ToLowerInvariant())) {
+                $plannedDohServers += $srv
+            }
+        }
+        if ($plannedDohServers.Count -eq 0) {
+            Write-Host "  [INFO] -EnableDoH requires Cloudflare/Google/Quad9 DNS (pass -DnsMode AutoBest or CloudflareGoogle)." -ForegroundColor DarkGray
+        }
+    } else {
+        Write-Host "  [INFO] Native DNS-over-HTTPS (-EnableDoH) requires Windows 11 (Build >= 22000); skipping DoH." -ForegroundColor DarkGray
+    }
 }
 
 # --- Summary of Planned Changes ---
-$totalChanges = $plannedPowerDevs.Count + $plannedNdis.Count + $plannedWifiProps.Count + $(if ($plannedDns) { 1 } else { 0 })
+$totalChanges = $plannedPowerDevs.Count + $plannedNdis.Count + $plannedWifiProps.Count + $(if ($plannedDns) { 1 } else { 0 }) + $(if ($plannedDohServers.Count -gt 0) { 1 } else { 0 })
 Write-Host ""
 Write-Host ("--- Planned USB & Wi-Fi Changes ({0} item(s)) ---" -f $totalChanges) -ForegroundColor Yellow
 
@@ -265,6 +409,9 @@ if ($plannedDns) {
         "IPv4: $($plannedDns.NewIPv4 -join ', ') | IPv6: $($plannedDns.NewIPv6 -join ', ')"
     }
     Write-Host ("  [DNS] Set '{0}' DNS -> {1} (Current: IPv4={2}, IPv6={3})" -f $plannedDns.AdapterName, $dnsDesc, $plannedDns.PreviousState.IPv4Mode, $plannedDns.PreviousState.IPv6Mode) -ForegroundColor White
+}
+if ($plannedDohServers.Count -gt 0) {
+    Write-Host ("  [DoH] Enable native Win11 DNS-over-HTTPS (AutoUpgrade) for: {0}" -f ($plannedDohServers -join ', ')) -ForegroundColor White
 }
 
 if ($totalChanges -eq 0) {
@@ -319,6 +466,7 @@ $usbWifiBackup = [ordered]@{
         [ordered]@{ AdapterName = $_.AdapterName; RegistryKeyword = $_.RegistryKeyword; DisplayName = $_.DisplayName; PreviousValue = $_.PreviousValue }
     })
     dns           = if ($plannedDns) { $plannedDns.PreviousState } else { $null }
+    doh_before    = if ($plannedDohServers.Count -gt 0) { @(Get-DohBackupEntries -Servers $plannedDohServers) } else { @() }
 }
 
 $manifestItems = @()
@@ -326,6 +474,7 @@ foreach ($pd in $plannedPowerDevs) { $manifestItems += "usb-power:$($pd.Friendly
 foreach ($nf in $plannedNdis)      { $manifestItems += "ndis-unbind:$($nf.ComponentID)@$($nf.AdapterName)" }
 foreach ($wp in $plannedWifiProps) { $manifestItems += "wifi-prop:$($wp.RegistryKeyword)@$($wp.AdapterName)" }
 if ($plannedDns)                   { $manifestItems += "dns:$($plannedDns.Mode)@$($plannedDns.AdapterName)" }
+if ($plannedDohServers.Count -gt 0){ $manifestItems += "doh:AutoUpgrade($($plannedDohServers.Count) servers)" }
 
 $manifest = [ordered]@{
     version    = $CleanYourPCVersion
@@ -403,6 +552,29 @@ if ($plannedDns) {
         Write-Host ("  [WARN] Could not update DNS: {0}" -f $_.Exception.Message) -ForegroundColor Yellow
         Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed DNS update: {0}" -f $_.Exception.Message)
     }
+}
+
+if ($plannedDohServers.Count -gt 0) {
+    foreach ($srv in $plannedDohServers) {
+        $tmpl = $script:DohTemplateMap[$srv.ToLowerInvariant()]
+        if (-not $tmpl) { continue }
+        try {
+            $existingDoh = Get-DnsClientDohServerAddress -ServerAddress $srv -ErrorAction SilentlyContinue
+            if ($existingDoh) {
+                Set-DnsClientDohServerAddress -ServerAddress $srv -DohTemplate $tmpl -AutoUpgrade $true -AllowFallbackToUdp $true -ErrorAction Stop
+            } else {
+                Add-DnsClientDohServerAddress -ServerAddress $srv -DohTemplate $tmpl -AutoUpgrade $true -AllowFallbackToUdp $true -ErrorAction Stop
+            }
+            $applied++
+            Write-Host ("  [OK] Enabled native Win11 DoH AutoUpgrade for {0}" -f $srv) -ForegroundColor Green
+            Write-CleanYourPCLog -Path $logFile -Message ("[OK] Enabled DoH AutoUpgrade: {0}" -f $srv)
+        } catch {
+            $failed++
+            Write-Host ("  [WARN] Could not enable DoH for {0}: {1}" -f $srv, $_.Exception.Message) -ForegroundColor Yellow
+            Write-CleanYourPCLog -Path $logFile -Message ("[WARN] Failed DoH {0}: {1}" -f $srv, $_.Exception.Message)
+        }
+    }
+    Clear-DnsClientCache -ErrorAction SilentlyContinue
 }
 
 if ($plannedWifiProps.Count -gt 0 -and $wifi) {

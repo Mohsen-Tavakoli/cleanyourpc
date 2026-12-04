@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CATALOG_DIR = REPO_ROOT / "catalog"
 EXAMPLES_DIR = REPO_ROOT / "examples"
 _VERSION_FILE = REPO_ROOT / "VERSION"
-VERSION = _VERSION_FILE.read_text(encoding="utf-8").strip() if _VERSION_FILE.is_file() else "0.6.0"
+VERSION = _VERSION_FILE.read_text(encoding="utf-8").strip() if _VERSION_FILE.is_file() else "0.7.0"
 
 from .catalog import (  # noqa: E402
     VALID_ITEM_TYPES,
@@ -33,6 +33,7 @@ from .compare import (  # noqa: E402
     render_compare_text,
 )
 from .matcher import match_snapshot  # noqa: E402
+from .report import compute_health_score, render_html_report  # noqa: E402
 from .ui import (  # noqa: E402
     print_beginners_guide,
     print_item_info_card,
@@ -63,6 +64,8 @@ __all__ = [
     "format_delta",
     "render_compare_markdown",
     "render_compare_text",
+    "compute_health_score",
+    "render_html_report",
     "print_beginners_guide",
     "print_item_info_card",
     "run_interactive_session",

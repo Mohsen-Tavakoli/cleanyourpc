@@ -258,32 +258,96 @@ class TestPowerShellEngine(unittest.TestCase):
         self.assertIn("User %TEMP%", res.stdout)
         self.assertIn("[DRY-RUN] Scan complete. Zero files were deleted.", res.stdout)
 
-    def test_audit_read_only_snapshot_includes_drivers_and_usb_wifi_health(self) -> None:
+    def test_audit_read_only_snapshot_includes_v4_health_and_json_stdout(self) -> None:
+        import json
+
         with tempfile.TemporaryDirectory() as td:
             snap_path = Path(td) / "audit-test.json"
-            res = run_ps(["-File", str(TOOLS_DIR / "audit.ps1"), "-OutFile", str(snap_path)])
+            res = run_ps(["-File", str(TOOLS_DIR / "audit.ps1"), "-OutFile", str(snap_path), "-Json"])
             self.assertEqual(res.returncode, 0, f"audit.ps1 failed:\n{res.stderr}")
-            self.assertIn("Offline Driver Health", res.stdout)
             self.assertTrue(snap_path.is_file(), "Expected audit.ps1 -OutFile to write JSON snapshot")
             raw = snap_path.read_text(encoding="utf-8-sig")
-            import json
             data = json.loads(raw)
-            self.assertEqual(data.get("schema_version"), 3)
-            self.assertIn("drivers", data)
-            self.assertIn("pnp_errors", data)
-            self.assertIn("usb_wifi_health", data)
+            stdout_data = json.loads(res.stdout)
+            self.assertEqual(data.get("schema_version"), 4)
+            self.assertEqual(stdout_data.get("schema_version"), 4)
+            for key in (
+                "drivers",
+                "pnp_errors",
+                "usb_wifi_health",
+                "wifi_event_health",
+                "storage_health",
+                "battery_health",
+                "gpu_codec_advisory",
+                "power_platform",
+                "process_summary",
+                "security_hygiene",
+                "warnings",
+            ):
+                self.assertIn(key, data, f"Missing v4 snapshot field: {key}")
             self.assertNotRegex(raw, r"S-1-5-21-\d+-\d+-\d+-\d+", "Snapshot must scrub Windows User SIDs")
 
-    def test_usb_wifi_tune_dry_run_makes_zero_changes(self) -> None:
+    def test_cleanyourpc_from_snapshot_and_native_json_output(self) -> None:
+        import json
+
+        synthetic_snap = {
+            "schema_version": 4,
+            "os": {"caption": "Windows 11 Home", "build": 26200, "tag": "win11"},
+            "hardware": {"vendor": "Microsoft Corporation", "model": "Surface Laptop", "ram_gb": 16},
+            "appx": ["Microsoft.BingNews", "Microsoft.WindowsStore"],
+            "services": [
+                {"name": "DiagTrack", "display_name": "Connected User Experiences", "start_mode": "Auto", "state": "Running"},
+                {"name": "WinDefend", "display_name": "Microsoft Defender", "start_mode": "Auto", "state": "Running"},
+            ],
+            "tasks": [{"name": "Consolidator", "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\", "state": "Ready"}],
+            "startup": [{"name": "OneDrive", "scope": "HKCU", "enabled": True}],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            snap_file = Path(td) / "synthetic.json"
+            snap_file.write_text(json.dumps(synthetic_snap), encoding="utf-8")
+
+            res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-FromSnapshot",
+                    str(snap_file),
+                    "-NonInteractive",
+                    "-SkipTweaks",
+                    "-Json",
+                ]
+            )
+            self.assertEqual(res.returncode, 0, f"cleanyourpc -FromSnapshot -Json failed:\n{res.stderr}")
+            payload = json.loads(res.stdout)
+            self.assertEqual(payload.get("source"), "snapshot")
+            plan_lines = {it["plan_line"] for it in payload.get("items", [])}
+            self.assertIn("appx:Microsoft.BingNews", plan_lines)
+            self.assertIn("service:DiagTrack", plan_lines)
+            self.assertIn("task:Consolidator", plan_lines)
+            self.assertNotIn("appx:Microsoft.WindowsStore", plan_lines)
+            self.assertNotIn("service:WinDefend", plan_lines)
+
+    def test_usb_wifi_tune_dry_run_and_doh_make_zero_changes(self) -> None:
         backups_dir = REPO_ROOT / "backups"
         before_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
 
-        res = run_ps(["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"])
-        self.assertEqual(res.returncode, 0, f"usb-wifi-tune -DryRun failed:\n{res.stderr}")
+        res = run_ps(["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun", "-DnsMode", "CloudflareGoogle", "-EnableDoH"])
+        self.assertEqual(res.returncode, 0, f"usb-wifi-tune -DryRun -EnableDoH failed:\n{res.stderr}")
         self.assertIn("[DRY-RUN] Preview complete.", res.stdout)
 
         after_backups = set(backups_dir.iterdir()) if backups_dir.is_dir() else set()
         self.assertEqual(before_backups, after_backups, "usb-wifi-tune -DryRun must not create backup folders")
+
+    def test_system_repair_dry_run_makes_zero_changes(self) -> None:
+        chk = run_ps(["-File", str(TOOLS_DIR / "system-repair.ps1"), "-Mode", "Check", "-DryRun"])
+        self.assertEqual(chk.returncode, 0, f"system-repair Check -DryRun failed:\n{chk.stderr}")
+        self.assertIn("DISM.exe /Online /Cleanup-Image /CheckHealth", chk.stdout)
+        self.assertIn("[DRY-RUN] Preview complete.", chk.stdout)
+
+        rep = run_ps(["-File", str(TOOLS_DIR / "system-repair.ps1"), "-Mode", "Repair", "-DryRun"])
+        self.assertEqual(rep.returncode, 0, f"system-repair Repair -DryRun failed:\n{rep.stderr}")
+        self.assertIn("DISM.exe /Online /Cleanup-Image /RestoreHealth", rep.stdout)
+        self.assertIn("sfc.exe /scannow", rep.stdout)
 
     def test_powershell_banners_match_shared_version_file(self) -> None:
         ver = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
@@ -295,6 +359,7 @@ class TestPowerShellEngine(unittest.TestCase):
             ["-File", str(TOOLS_DIR / "cleanup-storage.ps1"), "-DryRun"],
             ["-File", str(TOOLS_DIR / "driver-backup.ps1"), "-Action", "List"],
             ["-File", str(TOOLS_DIR / "usb-wifi-tune.ps1"), "-DryRun"],
+            ["-File", str(TOOLS_DIR / "system-repair.ps1"), "-Mode", "Check", "-DryRun"],
         ):
             res = run_ps(args)
             self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")

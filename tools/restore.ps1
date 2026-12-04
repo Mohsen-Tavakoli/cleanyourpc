@@ -173,12 +173,28 @@ foreach ($dir in $targetDirs) {
         try {
             if (-not $r.HasValue) {
                 if (Test-Path $r.Path) {
-                    Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction SilentlyContinue
-                    Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
+                    if ($r.Name -eq '(Default)') {
+                        Remove-Item -Path $r.Path -Force -ErrorAction SilentlyContinue
+                        $parentKey = Split-Path -Parent $r.Path
+                        if ($parentKey -and (Test-Path $parentKey)) {
+                            $pObj = Get-Item -Path $parentKey -ErrorAction SilentlyContinue
+                            if ($pObj -and $pObj.SubKeyCount -eq 0 -and $pObj.ValueCount -eq 0) {
+                                Remove-Item -Path $parentKey -Force -ErrorAction SilentlyContinue
+                            }
+                        }
+                        Write-RestoreLog ("  [REG] Removed added key {0}" -f $r.Path) 'Green'
+                    } else {
+                        Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction SilentlyContinue
+                        Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
+                    }
                 }
             } else {
                 if (-not (Test-Path $r.Path)) { New-Item -Path $r.Path -Force | Out-Null }
-                New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $r.Type -Force -ErrorAction Stop | Out-Null
+                if ($r.Name -eq '(Default)') {
+                    Set-ItemProperty -Path $r.Path -Name '(Default)' -Value $r.Value -ErrorAction Stop
+                } else {
+                    New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $r.Type -Force -ErrorAction Stop | Out-Null
+                }
                 Write-RestoreLog ("  [REG] Restored {0}\{1} = {2}" -f $r.Path, $r.Name, $r.Value) 'Green'
             }
         } catch {
@@ -279,6 +295,26 @@ foreach ($dir in $targetDirs) {
                         Write-RestoreLog ("  [DNS] Restored DNS on '{0}' (IPv4={1}, IPv6={2})." -f $uw.dns.AdapterName, $uw.dns.IPv4Mode, $uw.dns.IPv6Mode) 'Green'
                     } catch {
                         Write-RestoreLog ("  [WARN] Could not restore DNS: {0}" -f $_.Exception.Message) 'Yellow'
+                    }
+                }
+
+                # Restore native Windows 11 DoH AutoUpgrade settings if backed up
+                if ($uw.PSObject.Properties['doh_before'] -and @($uw.doh_before).Count -gt 0) {
+                    if (Get-Command Set-DnsClientDohServerAddress -ErrorAction SilentlyContinue) {
+                        foreach ($dh in @($uw.doh_before)) {
+                            if (-not $dh.ServerAddress) { continue }
+                            try {
+                                if ($dh.Existed) {
+                                    Set-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -DohTemplate $dh.DohTemplate -AutoUpgrade ([bool]$dh.AutoUpgrade) -AllowFallbackToUdp ([bool]$dh.AllowFallbackToUdp) -ErrorAction Stop
+                                    Write-RestoreLog ("  [DOH] Restored DoH {0} (AutoUpgrade={1})" -f $dh.ServerAddress, $dh.AutoUpgrade) 'Green'
+                                } else {
+                                    Remove-DnsClientDohServerAddress -ServerAddress $dh.ServerAddress -ErrorAction SilentlyContinue
+                                    Write-RestoreLog ("  [DOH] Removed added DoH entry {0}" -f $dh.ServerAddress) 'Green'
+                                }
+                            } catch {
+                                Write-RestoreLog ("  [WARN] Could not restore DoH {0}: {1}" -f $dh.ServerAddress, $_.Exception.Message) 'Yellow'
+                            }
+                        }
                     }
                 }
 

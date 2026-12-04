@@ -1,0 +1,467 @@
+﻿<#
+.SYNOPSIS
+    CleanYourPC modular, 100% offline, read-only hardware & security hygiene audit checks.
+.DESCRIPTION
+    Dot-sourced by tools\audit.ps1. Never modifies the host OS and uses scoped try/catch
+    blocks instead of global SilentlyContinue so permission limits and probe warnings are
+    surfaced honestly.
+#>
+
+function Get-ModernStandbyInfo {
+    $modernStandby = $false
+    $hibernateAvail = $false
+    $rawStates = @()
+    try {
+        $lines = @(powercfg /a 2>$null)
+        $joined = $lines -join "`n"
+        if ($joined -match 'Standby\s*\(S0 Low Power Idle\)') {
+            $modernStandby = $true
+        }
+        if ($joined -match '(?m)^\s*Hibernate\s*$') {
+            $hibernateAvail = $true
+        }
+        foreach ($ln in $lines) {
+            $t = $ln.Trim()
+            if ($t -match '^(Standby|Hibernate|Fast Startup)') {
+                $rawStates += $t
+            }
+        }
+    } catch {}
+    return [ordered]@{
+        modern_standby        = $modernStandby
+        hibernation_available = $hibernateAvail
+        available_states      = @($rawStates)
+    }
+}
+
+function Get-StorageSmartHealth {
+    param([bool]$IsAdmin)
+    $disks = @()
+    $traps = @()
+    $needsAdminForCounters = $false
+
+    try {
+        $phys = @(Get-PhysicalDisk -ErrorAction Stop)
+        foreach ($d in $phys) {
+            $rel = $null
+            try {
+                $rel = $d | Get-StorageReliabilityCounter -ErrorAction Stop
+            } catch {}
+
+            $wear = if ($rel -and $null -ne $rel.Wear) { [int]$rel.Wear } else { $null }
+            $temp = if ($rel -and $null -ne $rel.Temperature -and [int]$rel.Temperature -gt 0) { [int]$rel.Temperature } else { $null }
+            $rErr = if ($rel -and $null -ne $rel.ReadErrorsTotal) { [long]$rel.ReadErrorsTotal } else { $null }
+            $wErr = if ($rel -and $null -ne $rel.WriteErrorsTotal) { [long]$rel.WriteErrorsTotal } else { $null }
+            $pHrs = if ($rel -and $null -ne $rel.PowerOnHours) { [long]$rel.PowerOnHours } else { $null }
+
+            if ($null -eq $wear -and $null -eq $temp -and $null -eq $rErr -and -not $IsAdmin) {
+                $needsAdminForCounters = $true
+            }
+
+            $sizeGb = if ($d.Size) { [math]::Round($d.Size / 1GB, 1) } else { $null }
+            $disks += [ordered]@{
+                friendly_name      = if ($d.FriendlyName) { $d.FriendlyName.Trim() } else { 'Unknown Disk' }
+                media_type         = if ($d.MediaType) { "$($d.MediaType)" } else { 'Unspecified' }
+                bus_type           = if ($d.BusType) { "$($d.BusType)" } else { 'Unknown' }
+                size_gb            = $sizeGb
+                health_status      = if ($d.HealthStatus) { "$($d.HealthStatus)" } else { 'Unknown' }
+                wear_pct           = $wear
+                temperature_c      = $temp
+                read_errors_total  = $rErr
+                write_errors_total = $wErr
+                power_on_hours     = $pHrs
+            }
+
+            $dLabel = if ($d.FriendlyName) { $d.FriendlyName.Trim() } else { 'Storage disk' }
+            if ($d.HealthStatus -and "$($d.HealthStatus)" -ne 'Healthy') {
+                $traps += ("Storage disk '{0}' reports HealthStatus='{1}'. Back up important files immediately!" -f $dLabel, $d.HealthStatus)
+            }
+            if ($null -ne $wear -and $wear -ge 80) {
+                $traps += ("SSD '{0}' wear level is {1}% (>= 80%). Plan a backup and eventual drive replacement." -f $dLabel, $wear)
+            }
+            if ($null -ne $temp -and $temp -ge 70) {
+                $traps += ("SSD '{0}' temperature is {1} C (>= 70 C). Check airflow or thermal pad contact." -f $dLabel, $temp)
+            }
+            if (($null -ne $rErr -and $rErr -gt 0) -or ($null -ne $wErr -and $wErr -gt 0)) {
+                $traps += ("Storage disk '{0}' reports SMART media errors (ReadErrors={1}, WriteErrors={2}). Back up your data and monitor closely." -f $dLabel, $rErr, $wErr)
+            }
+        }
+    } catch {
+        return [ordered]@{
+            disks          = @()
+            requires_admin = (-not $IsAdmin)
+            error          = $_.Exception.Message
+            traps          = @()
+        }
+    }
+
+    return [ordered]@{
+        disks          = @($disks)
+        requires_admin = $needsAdminForCounters
+        error          = $null
+        traps          = @($traps)
+    }
+}
+
+function Get-LaptopBatteryHealth {
+    param([bool]$IsAdmin)
+    $traps = @()
+    $win32Bat = @()
+    try {
+        $win32Bat = @(Get-CimInstance Win32_Battery -ErrorAction Stop)
+    } catch {}
+
+    if ($win32Bat.Count -eq 0) {
+        return [ordered]@{
+            present        = $false
+            requires_admin = $false
+            traps          = @()
+        }
+    }
+
+    $b0 = $win32Bat[0]
+    $chargePct = if ($null -ne $b0.EstimatedChargeRemaining) { [int]$b0.EstimatedChargeRemaining } else { $null }
+    $designMwh = $null
+    $fullMwh   = $null
+    $healthPct = $null
+    $cycleCnt  = $null
+    $needsAdmin = $false
+
+    try {
+        $bStat = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop | Select-Object -First 1
+        $bFull = Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop | Select-Object -First 1
+        if ($bStat -and $bFull -and $bStat.DesignedCapacity -gt 0 -and $bFull.FullChargedCapacity -gt 0) {
+            $designMwh = [int]$bStat.DesignedCapacity
+            $fullMwh   = [int]$bFull.FullChargedCapacity
+            $healthPct = [math]::Round((100.0 * $fullMwh / $designMwh), 1)
+        }
+        try {
+            $bCyc = Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount -ErrorAction Stop | Select-Object -First 1
+            if ($bCyc -and $null -ne $bCyc.CycleCount -and [int]$bCyc.CycleCount -gt 0) {
+                $cycleCnt = [int]$bCyc.CycleCount
+            }
+        } catch {}
+    } catch {
+        if (-not $IsAdmin) { $needsAdmin = $true }
+    }
+
+    if ($null -eq $healthPct -and -not $IsAdmin) {
+        $needsAdmin = $true
+    }
+
+    if ($null -ne $healthPct -and $healthPct -lt 70.0) {
+        $traps += ("Laptop battery health is degraded ({0}% of original design capacity: {1} / {2} mWh). Expect shorter battery life; consider battery replacement." -f $healthPct, $fullMwh, $designMwh)
+    }
+
+    return [ordered]@{
+        present                 = $true
+        charge_pct              = $chargePct
+        design_capacity_mwh     = $designMwh
+        full_charge_capacity_mwh = $fullMwh
+        health_pct              = $healthPct
+        cycle_count             = $cycleCnt
+        requires_admin          = $needsAdmin
+        traps                   = @($traps)
+    }
+}
+
+function Get-GpuCodecAdvisory {
+    param([array]$GpuRecords)
+    $gpuNames = @($GpuRecords | ForEach-Object { "$($_.name)" } | Where-Object { $_ })
+    if ($gpuNames.Count -eq 0) {
+        return [ordered]@{
+            av1_hw_decode  = $null
+            vp9_hw_decode  = $null
+            gpus_checked   = @()
+            recommendation = ''
+            traps          = @()
+        }
+    }
+
+    # Known GPUs WITH native AV1 hardware decode (RTX 30/40/50, RX 6000+, Intel 11th+/Arc, Snapdragon X1)
+    $av1CapableRegex = 'RTX\s*(30|40|50)\d{2}|RTX\s*A\d{3,4}|RTX\s*\d{4}\s*Ada|RX\s*(6|7|8|9)\d{3}|Radeon\s*(660M|680M|740M|760M|780M|860M|880M|890M)|Intel\(R\)\s*Arc|Iris\(R\)\s*Xe|UHD\s*Graphics\s*7\d{2}|Intel\(R\)\s*Graphics|Adreno.*X1'
+    # Known pre-AV1 GPUs that hardware-decode VP9/H.264 well but software-decode AV1 on CPU
+    $preAv1Regex = 'GTX\s*(9|10|16)\d{2}|RTX\s*20\d{2}|GT\s*1030|TITAN\s*X|RX\s*(4|5)\d{2}|RX\s*5\d{3}|Vega|Radeon\(TM\)\s*Graphics|UHD\s*Graphics\s*6\d{2}|HD\s*Graphics'
+
+    $hasAv1Hw = $false
+    $hasKnownPreAv1 = $false
+    foreach ($gn in $gpuNames) {
+        if ($gn -match $av1CapableRegex) { $hasAv1Hw = $true }
+        elseif ($gn -match $preAv1Regex) { $hasKnownPreAv1 = $true }
+    }
+
+    $traps = @()
+    $rec = ''
+    if (-not $hasAv1Hw -and $hasKnownPreAv1) {
+        $rec = 'None of your detected GPUs support hardware AV1 decoding (they hardware-decode VP9 and H.264). If YouTube 1080p60/4K streams stutter or drop frames on CPU, install enhanced-h264ify and check ONLY "Block AV1" so YouTube serves hardware-decoded VP9.'
+        $traps += ("GPU AV1 hardware decode not detected ({0}): YouTube 1080p60/4K AV1 streams will software-decode on CPU and may drop frames. Tip: block AV1 only (keep VP9 enabled) so your GPU hardware-decodes smoothly." -f ($gpuNames -join ' + '))
+    }
+
+    return [ordered]@{
+        av1_hw_decode  = $hasAv1Hw
+        vp9_hw_decode  = ($hasAv1Hw -or $hasKnownPreAv1)
+        gpus_checked   = @($gpuNames)
+        recommendation = $rec
+        traps          = @($traps)
+    }
+}
+
+function Get-WifiEventHealth72h {
+    param([datetime]$Now = (Get-Date))
+    $since72 = $Now.AddHours(-72)
+    $wlan4003 = 0
+    $wlan10002 = 0
+    $halt8000 = 0
+    $fwCrash = 0
+    $driverDisconnect = 0
+    $traps = @()
+
+    try {
+        $sysEv = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = $since72; Id = @(4003, 5002, 5005, 5007, 8000, 10002) } -MaxEvents 200 -ErrorAction Stop)
+        foreach ($ev in $sysEv) {
+            $prov = "$($ev.ProviderName)"
+            if ($prov -eq 'Microsoft-Windows-WLAN-AutoConfig') {
+                if ($ev.Id -eq 4003) { $wlan4003++ }
+                elseif ($ev.Id -eq 10002) { $wlan10002++ }
+            } elseif ($prov -match 'Netwtw|rtwlane|mtkwl|Qcamain|QcaWlan|athr|Killer') {
+                if ($ev.Id -eq 8000) { $halt8000++ }
+                elseif ($ev.Id -in @(5002, 5005, 5007)) { $fwCrash++ }
+            }
+        }
+    } catch {}
+
+    try {
+        $opEv = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; StartTime = $since72; Id = @(8003) } -MaxEvents 100 -ErrorAction Stop)
+        foreach ($ev in $opEv) {
+            if ($ev.Message -match 'disconnected by the driver') { $driverDisconnect++ }
+        }
+    } catch {}
+
+    if ($fwCrash -gt 0) {
+        $traps += ("Detected {0} Wi-Fi firmware crash/reset event(s) (ID 5002/5005/5007) in the last 72 hours. Back up drivers via tools\driver-backup.ps1 and update your Wi-Fi driver." -f $fwCrash)
+    }
+    if ($wlan4003 -ge 2) {
+        $traps += ("Detected {0} WLAN-AutoConfig limited-connectivity auto-recovery resets (Event 4003) in the last 72 hours (often triggered after sleep/hibernate wake). Check Wi-Fi driver version, WoWLAN offloads, and router 5 GHz channel." -f $wlan4003)
+    }
+
+    return [ordered]@{
+        window_hours            = 72
+        wlan_4003_count         = $wlan4003
+        wlan_10002_count        = $wlan10002
+        miniport_halt_8000_count = $halt8000
+        firmware_crash_count    = $fwCrash
+        driver_disconnect_count = $driverDisconnect
+        total_events            = ($wlan4003 + $fwCrash + $halt8000)
+        traps                   = @($traps)
+    }
+}
+
+function Get-TaskManagerSummary {
+    $topRam = @()
+    $topCpu = @()
+    $totalProcs = 0
+    try {
+        $procs = @(Get-Process -ErrorAction Stop)
+        $totalProcs = $procs.Count
+        $grouped = @($procs | Group-Object ProcessName | ForEach-Object {
+            $sumWs  = ($_.Group | Measure-Object -Property WorkingSet64 -Sum).Sum
+            $sumCpu = ($_.Group | Where-Object { $null -ne $_.CPU } | Measure-Object -Property CPU -Sum).Sum
+            [PSCustomObject]@{
+                name      = $_.Name
+                instances = $_.Count
+                ram_mb    = [math]::Round($sumWs / 1MB, 1)
+                cpu_sec   = if ($null -ne $sumCpu) { [math]::Round($sumCpu, 1) } else { 0.0 }
+            }
+        })
+        $topRam = @($grouped | Sort-Object ram_mb -Descending | Select-Object -First 5 | ForEach-Object {
+            [ordered]@{ name = $_.name; instances = $_.instances; ram_mb = $_.ram_mb; cpu_sec = $_.cpu_sec }
+        })
+        $topCpu = @($grouped | Sort-Object cpu_sec -Descending | Select-Object -First 5 | ForEach-Object {
+            [ordered]@{ name = $_.name; instances = $_.instances; cpu_sec = $_.cpu_sec; ram_mb = $_.ram_mb }
+        })
+    } catch {}
+
+    return [ordered]@{
+        total_processes = $totalProcs
+        top_ram         = @($topRam)
+        top_cpu         = @($topCpu)
+    }
+}
+
+function Get-SecurityHygieneCheck {
+    <#
+    .SYNOPSIS
+        100% read-only, privacy-scrubbed process & persistence anomaly scanner.
+        Never kills processes and explicitly notes it does NOT replace dedicated antivirus.
+    #>
+    param([array]$StartupEntries = @())
+
+    $masquerading = @()
+    $unsignedTemp = @()
+    $suspiciousScripts = @()
+    $defenderWarnings = @()
+    $activeAvNames = @()
+    $traps = @()
+
+    $winRoot = if ($env:SystemRoot) { $env:SystemRoot.TrimEnd('\').ToLowerInvariant() } else { 'c:\windows' }
+    $sysBinNames = @('svchost', 'lsass', 'csrss', 'smss', 'services', 'winlogon', 'explorer', 'taskhostw', 'spoolsv', 'dllhost')
+    $stagingRegex = '(?i)(\\AppData\\Local\\Temp\\|\\Windows\\Temp\\|\\Users\\Public\\|\\\$Recycle\.Bin\\)'
+    $suspCmdRegex = '(?i)(-enc(odedcommand)?\s+[A-Za-z0-9+/=]{16,}|-w(indowstyle)?\s+hidden|DownloadString\s*\(|Invoke-Expression|\bIEX\s*\()'
+
+    # 1 & 2 & 3a: Inspect running processes via Win32_Process (read-only)
+    try {
+        $wmiProcs = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+        foreach ($p in $wmiProcs) {
+            if ($p.ProcessId -eq $PID) { continue }
+            $pName = if ($p.Name) { $p.Name.Trim() } else { '' }
+            $baseName = ($pName -replace '\.exe$', '').ToLowerInvariant()
+            $exePath = if ($p.ExecutablePath) { $p.ExecutablePath.Trim() } else { '' }
+            $cmdLine = if ($p.CommandLine) { $p.CommandLine.Trim() } else { '' }
+
+            # 1. Masquerading Windows system binaries running outside C:\Windows\...
+            if ($exePath -and ($sysBinNames -contains $baseName)) {
+                $normPath = $exePath.ToLowerInvariant()
+                $allowed = (
+                    $normPath -eq "$winRoot\$baseName.exe" -or
+                    $normPath -eq "$winRoot\system32\$baseName.exe" -or
+                    $normPath -eq "$winRoot\syswow64\$baseName.exe"
+                )
+                if (-not $allowed) {
+                    $masquerading += [ordered]@{
+                        name = $pName
+                        path = (Protect-SanitizedText -Text $exePath)
+                    }
+                }
+            }
+
+            # 2. Unsigned .exe running from staging/temp paths
+            if ($exePath -and $exePath -match '\.exe$' -and $exePath -match $stagingRegex -and (Test-Path -LiteralPath $exePath)) {
+                try {
+                    $sig = Get-AuthenticodeSignature -LiteralPath $exePath -ErrorAction Stop
+                    if ($sig.Status -ne 'Valid') {
+                        $unsignedTemp += [ordered]@{
+                            name       = $pName
+                            path       = (Protect-SanitizedText -Text $exePath)
+                            sig_status = "$($sig.Status)"
+                        }
+                    }
+                } catch {}
+            }
+
+            # 3a. Encoded/hidden script hosts
+            if ($cmdLine -and $baseName -in @('powershell', 'pwsh', 'cmd', 'wscript', 'cscript', 'mshta') -and $cmdLine -match $suspCmdRegex) {
+                $snippet = if ($cmdLine.Length -gt 160) { $cmdLine.Substring(0, 160) + '...' } else { $cmdLine }
+                $suspiciousScripts += [ordered]@{
+                    source  = "process:$pName"
+                    command = (Protect-SanitizedText -Text $snippet)
+                }
+            }
+        }
+    } catch {}
+
+    # 3b. Startup Run keys with encoded/hidden script patterns
+    foreach ($st in $StartupEntries) {
+        $val = if ($st.PSObject.Properties['Value'] -and $st.Value) { "$($st.Value)" } else { '' }
+        if ($val -and $val -match $suspCmdRegex) {
+            $snippet = if ($val.Length -gt 160) { $val.Substring(0, 160) + '...' } else { $val }
+            $suspiciousScripts += [ordered]@{
+                source  = "startup:$($st.Name)"
+                command = (Protect-SanitizedText -Text $snippet)
+            }
+        }
+    }
+
+    # 3c. Enabled Scheduled Tasks with encoded/hidden script patterns
+    try {
+        $enTasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.State -ne 'Disabled' })
+        foreach ($tk in $enTasks) {
+            foreach ($act in @($tk.Actions)) {
+                $exec = if ($act.PSObject.Properties['Execute']) { "$($act.Execute)" } else { '' }
+                $args = if ($act.PSObject.Properties['Arguments']) { "$($act.Arguments)" } else { '' }
+                $combined = "$exec $args".Trim()
+                if ($combined -and $combined -match $suspCmdRegex) {
+                    $snippet = if ($combined.Length -gt 160) { $combined.Substring(0, 160) + '...' } else { $combined }
+                    $suspiciousScripts += [ordered]@{
+                        source  = ("task:{0}{1}" -f (Protect-SanitizedText -Text $tk.TaskPath), (Protect-SanitizedText -Text $tk.TaskName))
+                        command = (Protect-SanitizedText -Text $snippet)
+                    }
+                }
+            }
+        }
+    } catch {}
+
+    # 4. Active Antivirus & Windows Defender Health + Broad Exclusion Check
+    try {
+        $avProds = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
+        foreach ($av in $avProds) {
+            if ($av.displayName) { $activeAvNames += $av.displayName.Trim() }
+        }
+        $activeAvNames = @($activeAvNames | Select-Object -Unique)
+    } catch {}
+
+    $hasThirdPartyAv = @($activeAvNames | Where-Object { $_ -notmatch 'Windows Defender|Microsoft Defender' }).Count -gt 0
+    $defenderState = [ordered]@{
+        active_antivirus    = @($activeAvNames)
+        third_party_av      = $hasThirdPartyAv
+        realtime_protection = $null
+        signature_age_days  = $null
+        broad_exclusions    = @()
+    }
+
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        $defenderState.realtime_protection = [bool]$mp.RealTimeProtectionEnabled
+        $defenderState.signature_age_days  = if ($null -ne $mp.AntivirusSignatureAge) { [int]$mp.AntivirusSignatureAge } else { $null }
+
+        if (-not $hasThirdPartyAv) {
+            if ($mp.RealTimeProtectionEnabled -eq $false) {
+                $defenderWarnings += 'Windows Defender Real-Time Protection is OFF and no third-party antivirus was detected.'
+            }
+            if ($null -ne $mp.AntivirusSignatureAge -and [int]$mp.AntivirusSignatureAge -gt 7) {
+                $defenderWarnings += ("Windows Defender virus definitions are {0} days old (> 7 days). Run Windows Security -> Check for updates." -f $mp.AntivirusSignatureAge)
+            }
+        }
+    } catch {}
+
+    try {
+        $pref = Get-MpPreference -ErrorAction Stop
+        $broadList = @()
+        foreach ($ex in @($pref.ExclusionPath)) {
+            if (-not $ex) { continue }
+            $norm = $ex.Trim().TrimEnd('\').ToLowerInvariant()
+            if ($norm -in @('c:', 'd:', 'c:\users', 'c:\windows', 'c:\programdata') -or $norm -match '(\\appdata|\\temp|\\downloads)$') {
+                $broadList += (Protect-SanitizedText -Text $ex)
+            }
+        }
+        $defenderState.broad_exclusions = @($broadList)
+        if ($broadList.Count -gt 0) {
+            $defenderWarnings += ("Suspiciously broad Windows Defender ExclusionPath(s) detected: {0}. Review in Windows Security -> Virus & threat protection -> Exclusions." -f ($broadList -join ', '))
+        }
+    } catch {}
+
+    if ($masquerading.Count -gt 0) {
+        $traps += ("[SECURITY HYGIENE] {0} process(es) with Windows system names running outside C:\Windows: {1}. Inspect before trusting." -f $masquerading.Count, (($masquerading | ForEach-Object { "$($_.name) ($($_.path))" }) -join '; '))
+    }
+    if ($unsignedTemp.Count -gt 0) {
+        $traps += ("[SECURITY HYGIENE] {0} unsigned executable(s) running from Temp/Public/Recycle.Bin: {1}." -f $unsignedTemp.Count, (($unsignedTemp | ForEach-Object { $_.name }) -join ', '))
+    }
+    if ($suspiciousScripts.Count -gt 0) {
+        $traps += ("[SECURITY HYGIENE] {0} encoded/hidden script command(s) found across processes, startup, or scheduled tasks — review the Security Hygiene section." -f $suspiciousScripts.Count)
+    }
+    foreach ($dw in $defenderWarnings) {
+        $traps += ("[SECURITY HYGIENE] {0}" -f $dw)
+    }
+
+    $totalAlerts = $masquerading.Count + $unsignedTemp.Count + $suspiciousScripts.Count + $defenderWarnings.Count
+
+    return [ordered]@{
+        disclaimer         = 'Read-only hygiene check (never kills processes; does not replace dedicated antivirus).'
+        alert_count        = $totalAlerts
+        masquerading_bins  = @($masquerading)
+        unsigned_staging   = @($unsignedTemp)
+        suspicious_scripts = @($suspiciousScripts)
+        defender           = $defenderState
+        defender_warnings  = @($defenderWarnings)
+        traps              = @($traps)
+    }
+}

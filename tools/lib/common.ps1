@@ -18,7 +18,7 @@ function Get-CleanYourPCVersion {
     if (Test-Path $versionFile) {
         return (Get-Content $versionFile -Raw).Trim()
     }
-    return '0.6.0'
+    return '0.7.0'
 }
 
 function Test-IsAdministrator {
@@ -212,11 +212,12 @@ function Get-RegValueState {
     if (Test-Path $Path) {
         try {
             $item = Get-Item -Path $Path -ErrorAction Stop
-            if ($item.GetValueNames() -contains $Name) {
+            $lookupName = if ($Name -eq '(Default)') { '' } else { $Name }
+            if ($item.GetValueNames() -contains $lookupName) {
                 return [PSCustomObject]@{
                     HasValue = $true
-                    Value    = $item.GetValue($Name)
-                    Type     = $item.GetValueKind($Name).ToString()
+                    Value    = $item.GetValue($lookupName)
+                    Type     = $item.GetValueKind($lookupName).ToString()
                 }
             }
         } catch {}

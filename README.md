@@ -50,23 +50,24 @@ Works with **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, or **Cur
 
 1. Clone the repo: `git clone https://github.com/Mohsen-Tavakoli/cleanyourpc`
 2. Open the folder in your AI assistant (or paste [`PROMPT.md`](PROMPT.md)).
-3. The assistant runs read-only `audit.ps1` + Deep Discovery (`-IncludeUnknown`), researches any uncataloged OEM software or outdated BIOS/drivers online, explains your choices, writes your approved plan to `my-pc.plan.txt`, and executes through our guardrailed engine:
+3. The assistant runs a **single-pass** read-only audit (`audit.ps1 -OutFile .\snapshots\before.json -Json`) and reuses that snapshot for matching (`cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json`) — **zero redundant scans, zero Python required on Windows**. It researches any uncataloged OEM software or outdated BIOS/drivers online, explains your choices, writes your approved plan to `my-pc.plan.txt`, and applies only those targeted items through our guardrailed engine:
    ```powershell
-   .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
    ```
 
 ### Option B: 100% Offline USB-Stick Flow (Zero Internet, Zero Installs)
 Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB drive and double-click **[`CleanYourPC.bat`](CleanYourPC.bat)** (or right-click → **Run as administrator** for Windows Services, System Tasks, and Power/HKLM tweaks):
 
-- **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing**.
-- **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
+- **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing** (with optional save-plan or direct apply handoff so you don't re-scan twice).
+- **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and `26` universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
 - **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `95` protected rules).
-- **`[4]` Read-Only PC Audit & Hidden Traps Report** — saves a sanitized offline snapshot (offline Driver Health table, `BIOS`/GPU/Wi-Fi/Chipset driver age, USB/NDIS/Wi-Fi/low-disk traps, Hz mismatch, NVIDIA telemetry, Win32 trialware).
-- **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0 (including USB/Wi-Fi tuner backups).
+- **`[4]` Read-Only PC Audit & Health Report** — saves a sanitized offline snapshot (`schema_version: 4`): SSD/NVMe SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, Modern Standby (S0ix) detection, Driver Health table, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomaly check, USB/NDIS/low-disk traps, Hz mismatch, NVIDIA telemetry, and Win32 trialware.
+- **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0 (including USB/Wi-Fi & Win11 DoH backups).
 - **`[6]` CPU Boost Mode Switcher** — switch AC CPU boost (`Efficient Aggressive` / `Disabled` / `Aggressive`) natively with zero third-party drivers.
 - **`[7]` Safe Storage Cleanup** — preview & clear `%TEMP%` + optional official `DISM` cache (never touches personal files).
-- **`[8]` USB & Wi-Fi Low-Jitter Tuner** — opt-in, backed-up USB power-off, orphaned OEM NDIS filter unbind, and dynamic Wi-Fi low-jitter tuning (reversible via `[5]` Restore).
+- **`[8]` USB & Wi-Fi Low-Jitter Tuner** — opt-in, backed-up USB power-off, orphaned OEM NDIS filter unbind, dynamic Wi-Fi low-jitter tuning, live IPv4/IPv6 DNS latency benchmark, and native Windows 11 DNS-over-HTTPS (`-EnableDoH`, reversible via `[5]` Restore).
 - **`[9]` Pre-Update Driver Backup & Rollback** — 100% offline `pnputil` OEM `.inf` driver export/reinstall + System Restore Point before updating drivers.
+- **`[10]` System Integrity Check & Repair** — safe opt-in `DISM /CheckHealth`, `/ScanHealth`, or `/RestoreHealth` + `sfc /scannow` helper with sanitized logs.
 - **`[H]` Beginner's Guide & Plain-English Glossary** — 1-screen offline explainer before you start.
 
 ---
@@ -183,28 +184,29 @@ See **[docs/RESTORE.md](docs/RESTORE.md)** for full recovery details.
 ## Developer & CLI Reference
 
 ```powershell
-# PowerShell 5.1 (Windows 10 & 11)
-.\tools\cleanyourpc.ps1 -HelpGuide                                       # Offline Beginner's Guide
-.\tools\cleanyourpc.ps1 -DryRun                                          # Interactive preview (zero changes)
-.\tools\cleanyourpc.ps1 -IncludeUnknown -ExportProfile .\my-pc.plan.txt  # Deep Discovery + export
-.\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile      # Non-interactive apply (with backup)
-.\tools\audit.ps1 -SaveSnapshot                                          # Read-only audit + sanitized snapshot
-.\tools\cpu-boost.ps1 -Mode Status                                       # Check/switch CPU boost mode (AMD & Intel)
-.\tools\cleanup-storage.ps1 -DryRun                                      # Preview safe %TEMP%/DISM storage cleanup
-.\tools\usb-wifi-tune.ps1 -DryRun                                        # Preview reversible USB/Wi-Fi low-jitter tuning
-.\tools\driver-backup.ps1 -Action List                                   # List / back up / restore OEM .inf drivers offline
-.\tools\restore.ps1 -ListBackups                                         # Inspect backups (or -RestoreAll)
+# PowerShell 5.1 (Windows 10 & 11 — zero Python required)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -HelpGuide
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json -Json
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpu-boost.ps1 -Mode Status
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanup-storage.ps1 -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\usb-wifi-tune.ps1 -DryRun -BenchmarkDns -DnsMode AutoBest -EnableDoH
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\driver-backup.ps1 -Action List
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\system-repair.ps1 -Mode Check -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\restore.ps1 -ListBackups
 ```
 
-Also see **[docs/GPU-UNDERVOLT.md](docs/GPU-UNDERVOLT.md)** (safe MSI Afterburner undervolting guide) and **[docs/USB-AND-WIFI-HEALTH.md](docs/USB-AND-WIFI-HEALTH.md)** (offline USB dropout, Wi-Fi 7/6 interop, mesh ping-pong & driver rollback guide).
+Also see **[docs/GPU-UNDERVOLT.md](docs/GPU-UNDERVOLT.md)** (safe MSI Afterburner undervolting guide) and **[docs/USB-AND-WIFI-HEALTH.md](docs/USB-AND-WIFI-HEALTH.md)** (offline USB dropout, Wi-Fi 7/6 interop, mesh ping-pong, DNS benchmark/DoH, YouTube AV1 decode & driver rollback guide).
 
 ```bash
-# Zero-dependency Python 3 parity (Windows / macOS / Linux)
-python3 tools/cleanyourpc.py validate
-python3 tools/cleanyourpc.py guide
-python3 tools/cleanyourpc.py match snapshots/snapshot-YYYYMMDD-HHMMSS.json --include-unknown
-python3 tools/cleanyourpc.py compare before.json after.json --markdown
-python3 -m unittest discover -s tests -v
+# Zero-dependency Python 3 parity (use 'python' on Windows, 'python3' on macOS/Linux)
+python tools/cleanyourpc.py validate
+python tools/cleanyourpc.py guide
+python tools/cleanyourpc.py match snapshots/before.json --include-unknown
+python tools/cleanyourpc.py compare snapshots/before.json snapshots/after.json --markdown
+python tools/cleanyourpc.py report snapshots/before.json snapshots/after.json --out report.html
+python -m unittest discover -s tests -v
 ```
 
 See **[CONTRIBUTING.md](CONTRIBUTING.md)** and **[CHANGELOG.md](CHANGELOG.md)**.

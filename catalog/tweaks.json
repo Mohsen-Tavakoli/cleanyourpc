@@ -296,6 +296,112 @@
         { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\OneDrive", "name": "DisableFileSyncNGSC", "type": "DWord", "value": 1 },
         { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.Suggested", "name": "Enabled", "type": "DWord", "value": 0 }
       ]
+    },
+    {
+      "id": "tweak:disable-windows-recall",
+      "name": "Disable Windows Recall AI Snapshots (Win11 24H2+ Policy)",
+      "category": "Windows Privacy & Ads",
+      "tier": "optional",
+      "os": ["win11"],
+      "min_build": 26100,
+      "needs_admin": true,
+      "description": "Turns off Windows Recall periodic screen-snapshot AI indexing via official WindowsAI policy.",
+      "impact": "Prevents background screen-capture indexing and disk writes on supported Win11 24H2/25H2+ PCs. Fully reversible.",
+      "learn_more": "Uses Microsoft's official enterprise policy (HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI\\DisableAIDataAnalysis=1). Has no effect on Snipping Tool or normal screenshots.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI", "name": "DisableAIDataAnalysis", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "id": "tweak:disable-edge-background-boost",
+      "name": "Disable Microsoft Edge Startup Boost & Background Mode",
+      "category": "Windows Privacy & Ads",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Stops Microsoft Edge from pre-loading at Windows sign-in and staying resident in RAM after you close all Edge windows.",
+      "impact": "Reclaims idle RAM and background processes; Edge still opens normally whenever you launch it.",
+      "learn_more": "Does NOT uninstall Edge or break WebView2 apps. Only disables Startup Boost and background persistence via official Microsoft Edge policies.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "name": "StartupBoostEnabled", "type": "DWord", "value": 0 },
+        { "path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge", "name": "BackgroundModeEnabled", "type": "DWord", "value": 0 }
+      ]
+    },
+    {
+      "id": "tweak:classic-right-click-menu",
+      "name": "Restore Full Classic Right-Click Context Menu (Win11)",
+      "category": "Explorer Quality of Life",
+      "tier": "optional",
+      "os": ["win11"],
+      "needs_admin": false,
+      "description": "Shows the full right-click menu immediately in File Explorer without having to click 'Show more options' every time.",
+      "impact": "Takes effect after restarting Explorer or signing out/in. 1-click reversible back to the compact Win11 menu.",
+      "learn_more": "Creates the standard per-user HKCU CLSID override ({86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32). Restoring removes this key cleanly.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32", "name": "(Default)", "type": "String", "value": "" }
+      ]
+    },
+    {
+      "id": "tweak:explorer-open-to-this-pc",
+      "name": "Open File Explorer to 'This PC' Instead of Home",
+      "category": "Explorer Quality of Life",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Changes File Explorer's default landing view from Home/Quick Access to This PC (showing your drives right away).",
+      "impact": "Faster Explorer launches without loading cloud/recent feed clutter; reversible in Folder Options or Restore.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "name": "LaunchTo", "type": "DWord", "value": 1 }
+      ]
+    },
+    {
+      "id": "tweak:disable-mouse-acceleration",
+      "name": "Disable Windows Mouse Acceleration ('Enhance Pointer Precision')",
+      "category": "Gaming & Responsiveness",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Sets raw 1:1 mouse movement (MouseSpeed=0, MouseThreshold1/2=0) for consistent aim and cursor muscle memory.",
+      "impact": "Takes effect after sign-out/reboot. Equivalent to unchecking 'Enhance pointer precision' in Mouse Properties.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Control Panel\\Mouse", "name": "MouseSpeed", "type": "String", "value": "0" },
+        { "path": "HKCU:\\Control Panel\\Mouse", "name": "MouseThreshold1", "type": "String", "value": "0" },
+        { "path": "HKCU:\\Control Panel\\Mouse", "name": "MouseThreshold2", "type": "String", "value": "0" }
+      ]
+    },
+    {
+      "id": "tweak:disable-sticky-keys-popup",
+      "name": "Disable Sticky Keys 5x-Shift Popup Shortcut",
+      "category": "Gaming & Responsiveness",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "needs_admin": false,
+      "description": "Stops Windows from minimizing games or popping up the Sticky Keys dialog when pressing Shift 5 times rapidly.",
+      "impact": "Sticky Keys can still be turned on anytime in Settings -> Accessibility -> Keyboard.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKCU:\\Control Panel\\Accessibility\\StickyKeys", "name": "Flags", "type": "String", "value": "506" }
+      ]
+    },
+    {
+      "id": "tweak:disable-fast-startup",
+      "name": "Disable Windows Fast Startup (Keeps Full Hibernation Intact)",
+      "category": "Power & Hardware Traps",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "needs_admin": true,
+      "description": "Disables hybrid kernel-hibernation on Shut Down (HiberbootEnabled=0) so Shut Down performs a clean hardware/driver boot.",
+      "impact": "Adds ~2-3 seconds on NVMe cold boot while preventing stale Wi-Fi/USB/GPU driver states across shutdowns. Full Hibernation stays enabled.",
+      "learn_more": "Does NOT disable Windows Hibernation (powercfg /h stays untouched). Only ensures 'Shut down' actually resets kernel drivers cleanly.",
+      "kind": "registry",
+      "actions": [
+        { "path": "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power", "name": "HiberbootEnabled", "type": "DWord", "value": 0 }
+      ]
     }
   ]
 }

@@ -3,6 +3,8 @@ backups/
 snapshots/
 logs/
 *.plan.txt
+*scorecard*.html
+*report*.html
 __pycache__/
 *.pyc
 .DS_Store

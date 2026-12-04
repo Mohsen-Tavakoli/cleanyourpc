@@ -1,40 +1,40 @@
 ﻿<#
 .SYNOPSIS
-    CleanYourPC — 100% Offline, Interactive 1-by-1 Windows 10 & 11 Cleaner & Tuner.
+    CleanYourPC — 100% Offline, Interactive & AI-Agentic Windows 10/11 Cleaner & Tuner.
 .DESCRIPTION
-    Works on any Windows 10 or Windows 11 PC (any brand or custom desktop) completely offline.
-    Scans THIS PC first, matches installed Appx packages, Windows Services, Scheduled Tasks,
-    Startup entries, and universal Windows tweaks against `catalog/` and `examples/`,
-    hard-blocks protected OS/hardware/antivirus/controller entries, walks the user 1-by-1
-    with plain-English impact notes, creates an automatic timestamped backup, and applies
-    only what the user explicitly confirmed.
+    Works on any Windows 10 or Windows 11 PC completely offline using stock PowerShell 5.1.
+    Supports:
+      - Snapshot reuse (-FromSnapshot) so preview/planning skips redundant full-PC scans.
+      - Fast targeted lookups on -ApplyProfile so applying a plan never re-scans the whole OS.
+      - Structured machine-readable JSON output (-NonInteractive -Json) for AI models.
+      - Double-enforced catalog/protected.json guardrails, timestamped backups, and 1-click rollback.
 .PARAMETER DryRun
     Preview everything and walk through selections without modifying the PC.
+    In interactive mode, offers to save the selected plan or optionally proceed to backup & apply.
 .PARAMETER Tier
     Filter items shown: 'All' (Safe + Optional), 'Safe', or 'Optional'.
 .PARAMETER SkipTweaks
     Skip universal Windows privacy/gaming/power tweaks from `catalog/tweaks.json`.
 .PARAMETER IncludeUnknown
-    Also surface uncataloged non-system Store apps and Startup entries so any OEM/PC brand
-    can be cleaned organically even before it has a dedicated catalog file.
+    Also surface uncataloged non-system Store apps and Startup entries.
 .PARAMETER NonInteractive
-    Print the detected items table and exit (read-only).
+    Print detected items and exit (read-only). Combine with -Json for structured output.
+.PARAMETER Json
+    Emit machine-readable sanitized JSON to stdout (for AI agents & automation).
+.PARAMETER FromSnapshot
+    Reuse an existing `tools\audit.ps1 -SaveSnapshot` JSON file instead of re-scanning the PC.
 .PARAMETER ProfilePath
-    Optional path to a plain-text `debloat.txt` profile to pre-filter items.
+    Optional path to a plain-text `.plan.txt` / `debloat.txt` profile to filter or apply.
 .PARAMETER ApplyProfile
-    Non-interactively back up and apply all items listed in -ProfilePath (ideal for AI agents
-    applying a user-approved plan or re-running a saved profile). Still enforces protected.json
-    guardrails and creates a full backup; combine with -DryRun to preview without changes.
+    Non-interactively back up and apply all items listed in -ProfilePath (requires -ProfilePath).
 .PARAMETER CreateRestorePoint
-    Attempt to create a native Windows System Restore Point (when running as Admin) in addition
-    to CleanYourPC's JSON backup snapshot before applying changes.
+    Also create a native Windows System Restore Point when running as Administrator.
 .PARAMETER HelpGuide
-    Display the offline Beginner's Guide & Plain-English Glossary and exit (changes nothing).
+    Display the offline Beginner's Guide & Plain-English Glossary and exit.
 .PARAMETER ExportProfile
-    Optional output path to save selected items as a clean, sanitized `debloat.txt`.
+    Optional output path to save selected items as a clean, reusable plan file.
 .PARAMETER LogFile
-    Optional path to write a sanitized session log (default: `logs\cleanyourpc-YYYYMMDD-HHmmss.log`
-    on apply runs; pass explicitly to also capture a log during `-DryRun` or `-NonInteractive`).
+    Optional path to write a sanitized session log.
 #>
 param(
     [switch]$DryRun,
@@ -43,6 +43,8 @@ param(
     [switch]$SkipTweaks,
     [switch]$IncludeUnknown,
     [switch]$NonInteractive,
+    [switch]$Json,
+    [string]$FromSnapshot,
     [string]$ProfilePath,
     [switch]$ApplyProfile,
     [switch]$CreateRestorePoint,
@@ -53,16 +55,10 @@ param(
 
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
 . (Join-Path $PSScriptRoot 'lib\ui.ps1')
+. (Join-Path $PSScriptRoot 'lib\engine.ps1')
 
 $RepoRoot           = Get-CleanYourPCRepoRoot
 $CleanYourPCVersion = Get-CleanYourPCVersion
-$CatalogDir         = Join-Path $RepoRoot 'catalog'
-$ExamplesDir        = Join-Path $RepoRoot 'examples'
-
-function Write-SessionLog {
-    param([string]$Message)
-    Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $Message
-}
 
 $script:ActiveLogFile = $null
 if ($LogFile) {
@@ -84,377 +80,139 @@ if ($HelpGuide) {
     exit 0
 }
 
-# ------------------------------------------------------------------------------
-# Banner & Live Offline Scan
-# ------------------------------------------------------------------------------
+$quietUi = [bool]$Json
 $modeLabel = if ($NonInteractive) { 'PREVIEW (Non-Interactive Read-Only)' } elseif ($ApplyProfile -and $DryRun) { 'PROFILE DRY-RUN (Preview Only)' } elseif ($ApplyProfile) { 'PROFILE APPLY (Auto-Backup)' } elseif ($DryRun) { 'DRY-RUN (Preview Only)' } else { 'APPLY (With Auto-Backup)' }
-Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host ("  CleanYourPC v{0}  |  100% Offline  |  Win 10 & 11  |  Any PC Brand" -f $CleanYourPCVersion) -ForegroundColor Cyan
-Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host ("  Mode  : {0} | Admin: {1} | Tier: {2}" -f $modeLabel, $isAdmin, $Tier) -ForegroundColor DarkGray
-Write-SessionLog ("=== CleanYourPC v{0} | Mode={1} | Admin={2} | Tier={3} ===" -f $CleanYourPCVersion, $modeLabel, $isAdmin, $Tier)
-Write-Host ""
-Write-Host "Scanning this PC offline..." -ForegroundColor Yellow
+
+if (-not $quietUi) {
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host ("  CleanYourPC v{0}  |  100% Offline  |  Win 10 & 11  |  Any PC Brand" -f $CleanYourPCVersion) -ForegroundColor Cyan
+    Write-Host "========================================================================" -ForegroundColor Cyan
+    Write-Host ("  Mode  : {0} | Admin: {1} | Tier: {2}" -f $modeLabel, $isAdmin, $Tier) -ForegroundColor DarkGray
+    Write-Host ""
+}
+Write-CleanYourPCLog -Path $script:ActiveLogFile -Message ("=== CleanYourPC v{0} | Mode={1} | Admin={2} | Tier={3} ===" -f $CleanYourPCVersion, $modeLabel, $isAdmin, $Tier)
 
 $protectedRules = Load-ProtectedRules
 $catalogItems   = Load-CatalogItems
 $tweaksCatalog  = Load-TweaksCatalog
 $consensus      = Load-ExamplesConsensus
 
-$osObj   = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-$osBuild = if ($osObj) { [int]$osObj.BuildNumber } else { 22000 }
-$osTag   = if ($osBuild -ge 22000) { 'win11' } else { 'win10' }
-
-$activeLine = powercfg /getactivescheme 2>$null
-$activeGuid = if ($activeLine -match '([0-9a-fA-F-]{36})') { $matches[1] } else { $null }
-
-# Collect live machine inventory
-$installedAppx = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework })
-$installedSvcs = @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.StartMode -ne 'Disabled' })
-if ($installedSvcs.Count -eq 0) {
-    $installedSvcs = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.StartType -ne 'Disabled' } | ForEach-Object {
-        [PSCustomObject]@{
-            Name        = $_.Name
-            DisplayName = $_.DisplayName
-            StartMode   = $_.StartType.ToString()
-            State       = $_.Status.ToString()
-        }
-    })
-}
-$installedTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' })
-
-$installedStartup = @()
-$runPaths = @(
-    @{
-        Path         = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        NeedsAdmin   = $false
-    },
-    @{
-        Path         = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-        NeedsAdmin   = $true
-    },
-    @{
-        Path         = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'
-        ApprovedPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
-        NeedsAdmin   = $true
-    }
-)
-foreach ($rp in $runPaths) {
-    if (Test-Path $rp.Path) {
-        $regItem = Get-Item $rp.Path -ErrorAction SilentlyContinue
-        if ($regItem) {
-            foreach ($vn in $regItem.GetValueNames()) {
-                if ([string]::IsNullOrWhiteSpace($vn)) { continue }
-                if (-not (Test-StartupEntryEnabled -ApprovedPath $rp.ApprovedPath -EntryName $vn)) { continue }
-                $installedStartup += [PSCustomObject]@{
-                    Name       = $vn
-                    Path       = $rp.Path
-                    Value      = $regItem.GetValue($vn)
-                    ValueKind  = $regItem.GetValueKind($vn).ToString()
-                    NeedsAdmin = $rp.NeedsAdmin
-                }
-            }
-        }
-    }
-}
-
-# Optional profile filter (with up-front protected.json safety screening; supports spaces in service/task names)
+# Parse optional profile early so -ApplyProfile can run fast targeted lookups
 $profileTargets = $null
-$profileBlockedCount = 0
+$blockedTargets = @()
 if ($ProfilePath) {
-    if (-not (Test-Path $ProfilePath)) {
-        Write-Error "Profile file not found: $ProfilePath"
+    try {
+        $parsedProfile  = Parse-ProfileTargets -ProfilePath $ProfilePath -ProtectedRules $protectedRules
+        $profileTargets = @($parsedProfile.Targets)
+        $blockedTargets = @($parsedProfile.Blocked)
+    } catch {
+        Write-Error $_.Exception.Message
         exit 1
     }
-    $profileTargets = @()
-    foreach ($rawLine in (Get-Content $ProfilePath -Encoding UTF8)) {
-        $l = $rawLine.Trim()
-        if ($l -and -not $l.StartsWith('#') -and $l -match '^(appx|service|task|startup|tweak):([^#]+?)(?:\s*#.*)?$') {
-            $pType = $matches[1].ToLower()
-            $pTarget = $matches[2].Trim()
-            if ([string]::IsNullOrWhiteSpace($pTarget)) { continue }
-            if ($pType -ne 'tweak') {
-                $protReason = Test-IsProtected -Type $pType -TargetName $pTarget -ProtectedRules $protectedRules
-                if ($protReason) {
-                    Write-Host ("  [BLOCKED] Profile requested protected target {0}:{1} ({2})" -f $pType, $pTarget, $protReason) -ForegroundColor Red
-                    $profileBlockedCount++
-                    continue
-                }
-            }
-            $profileTargets += ($pType + ':' + $pTarget.ToLower())
+    if (-not $quietUi) {
+        foreach ($blk in $blockedTargets) {
+            Write-Host ("  [BLOCKED] Profile requested protected target {0}:{1} ({2})" -f $blk.Type, $blk.Target, $blk.Reason) -ForegroundColor Red
         }
     }
 }
 
-$detected = @()
-$seenTargetKeys = @{}
-$catalogMatchedAppx = @{}
-$catalogMatchedStartup = @{}
+# Build inventory using the fastest safe source (Snapshot -> Targeted Live -> Full Live)
+$inventory = $null
+$osBuild   = 22000
+$osTag     = 'win11'
+$activePlan = Get-ActivePowerPlan
+$activeGuid = if ($activePlan) { $activePlan.Guid } else { $null }
 
-# --- 1. Match Catalog Bloat Items (Appx, Services, Tasks, Startup) ---
-foreach ($cat in $catalogItems) {
-    if ($Tier -eq 'Safe' -and $cat.tier -ne 'safe') { continue }
-    if ($Tier -eq 'Optional' -and $cat.tier -ne 'optional') { continue }
-    if ($cat.os -and ($cat.os -notcontains $osTag)) { continue }
-
-    $matchesFound = @()
-    switch ($cat.type) {
-        'appx' {
-            $matchesFound = @($installedAppx | Where-Object { $_.Name -like $cat.pattern } | ForEach-Object {
-                [PSCustomObject]@{ Target = $_.Name; Detail = $_.PackageFullName; Extra = $_ }
-            })
-        }
-        'service' {
-            $svcAction = if ($cat.PSObject.Properties['service_action'] -and $cat.service_action) { $cat.service_action.ToLower() } else { 'disable' }
-            $matchesFound = @($installedSvcs | Where-Object {
-                ($_.Name -like $cat.pattern) -and
-                ($svcAction -ne 'manual' -or $_.StartMode -in @('Auto', 'Automatic'))
-            } | ForEach-Object {
-                [PSCustomObject]@{ Target = $_.Name; Detail = ("{0} [{1}/{2}]" -f $_.DisplayName, $_.StartMode, $_.State); Extra = $_; ServiceAction = $svcAction }
-            })
-        }
-        'task' {
-            $matchesFound = @($installedTasks | Where-Object { $_.TaskName -like $cat.pattern } | ForEach-Object {
-                [PSCustomObject]@{ Target = $_.TaskName; Detail = ("{0}{1} [{2}]" -f $_.TaskPath, $_.TaskName, $_.State); Extra = $_ }
-            })
-        }
-        'startup' {
-            $matchesFound = @($installedStartup | Where-Object { $_.Name -like $cat.pattern } | ForEach-Object {
-                [PSCustomObject]@{ Target = $_.Name; Detail = ("{0}\{1}" -f $_.Path, $_.Name); Extra = $_ }
-            })
-        }
+if ($FromSnapshot) {
+    if (-not $quietUi) { Write-Host ("Loading saved audit snapshot (skipping redundant full scan): {0}" -f $FromSnapshot) -ForegroundColor Yellow }
+    try {
+        $inventory = Get-InventoryFromSnapshot -SnapshotPath $FromSnapshot
+        $osBuild   = $inventory.OsBuild
+        $osTag     = $inventory.OsTag
+    } catch {
+        Write-Error $_.Exception.Message
+        exit 1
     }
+} else {
+    $osObj   = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $osBuild = if ($osObj) { [int]$osObj.BuildNumber } else { 22000 }
+    $osTag   = if ($osBuild -ge 22000) { 'win11' } else { 'win10' }
 
-    foreach ($m in $matchesFound) {
-        $dedupKey = ($cat.type + ':' + $m.Target + ':' + $m.Detail).ToLower()
-        if ($seenTargetKeys.ContainsKey($dedupKey)) { continue }
-        $seenTargetKeys[$dedupKey] = $true
-
-        if ($cat.type -eq 'appx') { $catalogMatchedAppx[$m.Target.ToLower()] = $true }
-        if ($cat.type -eq 'startup') { $catalogMatchedStartup[$m.Target.ToLower()] = $true }
-
-        $protReason = Test-IsProtected -Type $cat.type -TargetName $m.Target -ProtectedRules $protectedRules
-        if ($protReason) { continue }
-
-        if ($null -ne $profileTargets) {
-            $inProfile = $false
-            foreach ($pt in $profileTargets) {
-                $parts = $pt.Split(':', 2)
-                if ($parts[0] -eq $cat.type -and ($m.Target.ToLower() -like $parts[1])) {
-                    $inProfile = $true; break
-                }
-            }
-            if (-not $inProfile) { continue }
-        }
-
-        $needsAdminItem = [bool]$cat.needs_admin
-        if ($cat.type -eq 'startup' -and $m.Extra.NeedsAdmin) { $needsAdminItem = $true }
-
-        $svcActVal = if ($m.PSObject.Properties['ServiceAction'] -and $m.ServiceAction) { $m.ServiceAction } else { 'disable' }
-        $learnMoreVal = if ($cat.PSObject.Properties['learn_more']) { $cat.learn_more } else { $null }
-
-        $detected += [PSCustomObject]@{
-            Type          = $cat.type
-            Target        = $m.Target
-            Detail        = $m.Detail
-            Extra         = $m.Extra
-            ServiceAction = $svcActVal
-            Name          = $cat.name
-            Category      = $cat.category
-            Tier          = $cat.tier
-            Description   = $cat.description
-            Impact        = $cat.impact
-            LearnMore     = $learnMoreVal
-            NeedsAdmin    = $needsAdminItem
-            Consensus     = (Get-ConsensusSummary -Type $cat.type -TargetName $m.Target -Consensus $consensus)
-        }
+    if ($ApplyProfile -and $null -ne $profileTargets) {
+        if (-not $quietUi) { Write-Host ("Checking {0} targeted item(s) from profile (skipping full-PC rescan)..." -f $profileTargets.Count) -ForegroundColor Yellow }
+        $inventory = Get-TargetedInventory -ProfileTargets $profileTargets
+    } else {
+        if (-not $quietUi) { Write-Host "Scanning this PC offline..." -ForegroundColor Yellow }
+        $inventory = Get-LiveInventory
     }
 }
 
-# --- 2. Match Universal Windows Tweaks (only if NOT already applied!) ---
-if (-not $SkipTweaks) {
-    foreach ($tw in $tweaksCatalog) {
-        if ($Tier -eq 'Safe' -and $tw.tier -ne 'safe') { continue }
-        if ($Tier -eq 'Optional' -and $tw.tier -ne 'optional') { continue }
-        if ($tw.os -and ($tw.os -notcontains $osTag)) { continue }
-        if ($tw.PSObject.Properties['min_build'] -and $osBuild -gt 0 -and $osBuild -lt [int]$tw.min_build) { continue }
-        if ($tw.PSObject.Properties['max_build'] -and $osBuild -gt 0 -and $osBuild -gt [int]$tw.max_build) { continue }
+$matchResult = Find-ActionableItems `
+    -Inventory $inventory `
+    -CatalogItems $catalogItems `
+    -TweaksCatalog $tweaksCatalog `
+    -ProtectedRules $protectedRules `
+    -Consensus $consensus `
+    -OsTag $osTag `
+    -OsBuild $osBuild `
+    -ActivePowerGuid $activeGuid `
+    -Tier $Tier `
+    -SkipTweaks:$SkipTweaks `
+    -IncludeUnknown:$IncludeUnknown `
+    -ProfileTargets $profileTargets `
+    -ProfilePath $ProfilePath
 
-        $twTarget = $tw.id -replace '^tweak:', ''
-        if ($null -ne $profileTargets) {
-            if ($profileTargets -notcontains ("tweak:" + $twTarget.ToLower())) { continue }
-        }
-
-        $needsChange = $false
-        $tweakExtra = $null
-
-        if ($tw.kind -eq 'registry') {
-            $pendingActions = @()
-            foreach ($act in $tw.actions) {
-                $cur = Get-RegValueState -Path $act.path -Name $act.name
-                $alreadyMatches = ($cur.HasValue -and ("$($cur.Value)" -eq "$($act.value)"))
-                if (-not $alreadyMatches) {
-                    $needsChange = $true
-                }
-                $pendingActions += [PSCustomObject]@{
-                    Path     = $act.path
-                    Name     = $act.name
-                    Type     = $act.type
-                    NewValue = $act.value
-                    Previous = $cur
-                }
-            }
-            $tweakExtra = [PSCustomObject]@{ Kind = 'registry'; Actions = $pendingActions }
-        } elseif ($tw.kind -eq 'power_ac' -and $activeGuid) {
-            $curVal = Get-PowerAcIndex -SchemeGuid $activeGuid -Subgroup $tw.subgroup -Setting $tw.setting
-            if ($null -ne $curVal -and $curVal -gt [int]$tw.trigger_gt) {
-                $needsChange = $true
-                $tweakExtra = [PSCustomObject]@{
-                    Kind            = 'power_ac'
-                    SchemeGuid      = $activeGuid
-                    Subgroup        = $tw.subgroup
-                    Setting         = $tw.setting
-                    PreviousACValue = $curVal
-                    NewACValue      = [int]$tw.value
-                }
-            }
-        }
-
-        if ($needsChange) {
-            $twLearnMore = if ($tw.PSObject.Properties['learn_more']) { $tw.learn_more } else { $null }
-            $detected += [PSCustomObject]@{
-                Type        = 'tweak'
-                Target      = $twTarget
-                Detail      = $tw.kind
-                Extra       = $tweakExtra
-                Name        = $tw.name
-                Category    = $tw.category
-                Tier        = $tw.tier
-                Description = $tw.description
-                Impact      = $tw.impact
-                LearnMore   = $twLearnMore
-                NeedsAdmin  = [bool]$tw.needs_admin
-                Consensus   = "Universal Windows tweak (auto-detected as not yet applied)"
-            }
-        }
+$detected = @($matchResult.Items)
+foreach ($rb in @($matchResult.RuntimeBlocked)) {
+    $blockedTargets += $rb
+    if (-not $quietUi) {
+        Write-Host ("  [BLOCKED] Refused protected target {0}:{1} ({2})" -f $rb.Type, $rb.Target, $rb.Reason) -ForegroundColor Red
     }
 }
-
-# --- 3. Optional Deep Discovery: Uncataloged Store Apps & Startup Entries ---
-if ($IncludeUnknown -and $Tier -ne 'Safe' -and $null -eq $profileTargets) {
-    foreach ($pkg in $installedAppx) {
-        if ($pkg.SignatureKind -eq 'System') { continue }
-        if ($catalogMatchedAppx.ContainsKey($pkg.Name.ToLower())) { continue }
-        if (Test-IsProtected -Type 'appx' -TargetName $pkg.Name -ProtectedRules $protectedRules) { continue }
-        # Skip core MicrosoftWindows.* shell components during organic discovery
-        if ($pkg.Name -like 'MicrosoftWindows.*' -or $pkg.Name -like 'Windows.*') { continue }
-
-        $detected += [PSCustomObject]@{
-            Type        = 'appx'
-            Target      = $pkg.Name
-            Detail      = $pkg.PackageFullName
-            Extra       = $pkg
-            Name        = ("Uncataloged App: {0}" -f $pkg.Name)
-            Category    = 'Uncataloged Installed Apps (Review Carefully)'
-            Tier        = 'optional'
-            Description = ("Installed Store app (Publisher: {0}). Not yet in CleanYourPC catalog." -f $pkg.Publisher)
-            Impact      = "Only remove if you recognize this app and do not use it."
-            NeedsAdmin  = $false
-            Consensus   = "Discovered locally (not yet in catalog)"
-        }
-    }
-
-    foreach ($st in $installedStartup) {
-        if ($catalogMatchedStartup.ContainsKey($st.Name.ToLower())) { continue }
-        if (Test-IsProtected -Type 'startup' -TargetName $st.Name -ProtectedRules $protectedRules) { continue }
-        # Never surface SecurityHealth / Realtek / Antivirus startup entries
-        if ($st.Name -match 'SecurityHealth|RtkAud|Norton|Bitdefender|Kaspersky|Defender|ESET|Malwarebytes') { continue }
-
-        $detected += [PSCustomObject]@{
-            Type        = 'startup'
-            Target      = $st.Name
-            Detail      = ("{0}\{1}" -f $st.Path, $st.Name)
-            Extra       = $st
-            Name        = ("Uncataloged Startup: {0}" -f $st.Name)
-            Category    = 'Uncataloged Startup Entries (Review Carefully)'
-            Tier        = 'optional'
-            Description = ("Auto-starts at sign-in from {0}." -f $st.Path)
-            Impact      = "Disables auto-start only; does not uninstall the program."
-            NeedsAdmin  = $st.NeedsAdmin
-            Consensus   = "Discovered locally (not yet in catalog)"
-        }
-    }
-}
-
-# --- 3b. Uncataloged Targets Explicitly Named in -ProfilePath (still shielded by protected.json) ---
-if ($null -ne $profileTargets) {
-    foreach ($pt in $profileTargets) {
-        $parts = $pt.Split(':', 2)
-        $pType = $parts[0]
-        $pPat  = $parts[1]
-        if ($pType -eq 'tweak') { continue }
-
-        $extraMatches = @()
-        switch ($pType) {
-            'appx' {
-                $extraMatches = @($installedAppx | Where-Object { $_.Name.ToLower() -like $pPat } | ForEach-Object {
-                    [PSCustomObject]@{ Target = $_.Name; Detail = $_.PackageFullName; Extra = $_; NeedsAdmin = $false }
-                })
-            }
-            'service' {
-                $extraMatches = @($installedSvcs | Where-Object { $_.Name.ToLower() -like $pPat } | ForEach-Object {
-                    [PSCustomObject]@{ Target = $_.Name; Detail = ("{0} [{1}/{2}]" -f $_.DisplayName, $_.StartMode, $_.State); Extra = $_; NeedsAdmin = $true }
-                })
-            }
-            'task' {
-                $extraMatches = @($installedTasks | Where-Object { $_.TaskName.ToLower() -like $pPat } | ForEach-Object {
-                    [PSCustomObject]@{ Target = $_.TaskName; Detail = ("{0}{1} [{2}]" -f $_.TaskPath, $_.TaskName, $_.State); Extra = $_; NeedsAdmin = $true }
-                })
-            }
-            'startup' {
-                $extraMatches = @($installedStartup | Where-Object { $_.Name.ToLower() -like $pPat } | ForEach-Object {
-                    [PSCustomObject]@{ Target = $_.Name; Detail = ("{0}\{1}" -f $_.Path, $_.Name); Extra = $_; NeedsAdmin = $_.NeedsAdmin }
-                })
-            }
-        }
-
-        foreach ($em in $extraMatches) {
-            $dedupKey = ($pType + ':' + $em.Target + ':' + $em.Detail).ToLower()
-            if ($seenTargetKeys.ContainsKey($dedupKey)) { continue }
-            $seenTargetKeys[$dedupKey] = $true
-
-            $protReason = Test-IsProtected -Type $pType -TargetName $em.Target -ProtectedRules $protectedRules
-            if ($protReason) {
-                Write-Host ("  [BLOCKED] Refused protected target {0}:{1} ({2})" -f $pType, $em.Target, $protReason) -ForegroundColor Red
-                continue
-            }
-
-            $detected += [PSCustomObject]@{
-                Type        = $pType
-                Target      = $em.Target
-                Detail      = $em.Detail
-                Extra       = $em.Extra
-                Name        = ("Profile Target: {0}" -f $em.Target)
-                Category    = 'Explicit Profile Targets'
-                Tier        = 'optional'
-                Description = "Explicitly listed in $ProfilePath (not in default catalog)."
-                Impact      = "Specified by user-approved profile."
-                NeedsAdmin  = [bool]$em.NeedsAdmin
-                Consensus   = "Explicitly requested in profile"
-            }
-        }
-    }
-}
-
-# Sort: Safe first, then Optional, with Uncataloged at the end
-$detected = @($detected | Sort-Object `
-    @{ Expression = { if ($_.Category -like 'Uncataloged*') { 2 } elseif ($_.Tier -eq 'safe') { 0 } else { 1 } } }, `
-    Category, Name, Target)
 
 $safeCount = @($detected | Where-Object { $_.Tier -eq 'safe' }).Count
 $optCount  = @($detected | Where-Object { $_.Tier -eq 'optional' }).Count
+
+# Structured JSON mode (for AI coding assistants & automation — zero Python needed)
+if ($Json) {
+    $jsonPayload = [ordered]@{
+        version               = $CleanYourPCVersion
+        mode                  = $modeLabel
+        source                = $inventory.Source
+        is_admin              = $isAdmin
+        os                    = [ordered]@{ build = $osBuild; tag = $osTag }
+        protected_rules_count = $protectedRules.Count
+        blocked_targets       = @($blockedTargets | ForEach-Object {
+            [ordered]@{ type = $_.Type; target = $_.Target; reason = $_.Reason }
+        })
+        counts                = [ordered]@{
+            total    = $detected.Count
+            safe     = $safeCount
+            optional = $optCount
+        }
+        items                 = @($detected | ForEach-Object {
+            [ordered]@{
+                plan_line      = "$($_.Type):$($_.Target)"
+                type           = $_.Type
+                target         = $_.Target
+                name           = $_.Name
+                category       = $_.Category
+                tier           = $_.Tier
+                needs_admin    = [bool]$_.NeedsAdmin
+                service_action = if ($_.PSObject.Properties['ServiceAction']) { $_.ServiceAction } else { $null }
+                description    = $_.Description
+                impact         = $_.Impact
+                learn_more     = if ($_.PSObject.Properties['LearnMore']) { $_.LearnMore } else { $null }
+                consensus      = $_.Consensus
+                detail         = $_.Detail
+            }
+        })
+    }
+    $cleanPayload = Protect-SanitizedObject -InputObject $jsonPayload
+    Write-Output ($cleanPayload | ConvertTo-Json -Depth 6)
+    exit 0
+}
+
 Write-Host ("  Found {0} actionable item(s) on this PC ({1} Safe, {2} Optional)." -f $detected.Count, $safeCount, $optCount) -ForegroundColor Green
 Write-Host ("  Safety guardrails active: {0} hard-protected OS/AV/hardware/controller rules loaded." -f $protectedRules.Count) -ForegroundColor DarkGray
 
@@ -464,7 +222,6 @@ if ($detected.Count -eq 0) {
     exit 0
 }
 
-# Non-interactive preview mode
 if ($NonInteractive) {
     Write-Host ""
     Write-Host "--- Detected Items (Non-Interactive Preview) ---" -ForegroundColor Cyan
@@ -567,7 +324,7 @@ if ($ApplyProfile) {
 }
 
 # ------------------------------------------------------------------------------
-# Final Confirmation Summary & Optional Sanitized Profile Export
+# Final Confirmation Summary, Optional Export & Dry-Run -> Apply Handoff
 # ------------------------------------------------------------------------------
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Cyan
@@ -584,240 +341,65 @@ foreach ($s in $selected) {
 }
 
 if ($ExportProfile) {
-    $lines = @(
-        "# Generated offline by CleanYourPC",
-        "# Apply on a matching PC via: .\tools\cleanyourpc.ps1 -ProfilePath <this-file>",
-        ""
-    )
-    foreach ($s in $selected) { $lines += ("{0}:{1}  # {2}" -f $s.Type, $s.Target, $s.Name) }
-    Write-Utf8NoBomFile -Path $ExportProfile -Content (($lines -join "`n") + "`n")
+    Export-CleanYourPCPlan -Path $ExportProfile -Selected $selected
     Write-Host ("`n[EXPORT] Saved reusable profile to: {0}" -f $ExportProfile) -ForegroundColor Cyan
 }
 
 if ($DryRun) {
-    Write-SessionLog ("DRY-RUN complete. Selected={0} item(s). Zero changes made." -f $selected.Count)
-    Write-Host ""
-    Write-Host "[DRY-RUN] Preview complete. Zero changes were made to your PC." -ForegroundColor Green
-    if ($script:ActiveLogFile) {
-        Write-Host ("[LOG] Sanitized session log saved to: {0}" -f $script:ActiveLogFile) -ForegroundColor DarkGray
+    # In interactive -DryRun (not -ApplyProfile), offer to save the plan or apply right away without re-scanning
+    $proceedToApply = $false
+    if (-not $ApplyProfile) {
+        Write-Host ""
+        $nextChoice = (Read-Host "[DRY-RUN] Next? [Enter] Finish (zero changes) / [S]ave plan file / type APPLY to back up & apply now").Trim()
+        if ($nextChoice -ieq 's') {
+            $planOut = Join-Path (Resolve-WritableDir -PreferredPath $RepoRoot -FallbackLeaf 'plans' -Quiet) ("plan-{0}.plan.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            Export-CleanYourPCPlan -Path $planOut -Selected $selected
+            Write-Host ("[SAVED] Reusable plan written to: {0}" -f $planOut) -ForegroundColor Cyan
+            Write-Host ("        Apply later without rescanning: powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath `"{0}`" -ApplyProfile" -f $planOut) -ForegroundColor DarkGray
+        } elseif ($nextChoice -ceq 'APPLY') {
+            # Filter out Admin items if current shell is not elevated
+            $eligible = @()
+            foreach ($s in $selected) {
+                if ($s.NeedsAdmin -and -not $isAdmin) {
+                    Write-Host ("  [SKIP-ADMIN] {0}:{1} requires Administrator privileges." -f $s.Type, $s.Target) -ForegroundColor Yellow
+                } else {
+                    $eligible += $s
+                }
+            }
+            $selected = $eligible
+            if ($selected.Count -gt 0) { $proceedToApply = $true }
+        }
     }
-    exit 0
+
+    if (-not $proceedToApply) {
+        Write-CleanYourPCLog -Path $script:ActiveLogFile -Message ("DRY-RUN complete. Selected={0} item(s). Zero changes made." -f $selected.Count)
+        Write-Host ""
+        Write-Host "[DRY-RUN] Preview complete. Zero changes were made to your PC." -ForegroundColor Green
+        if ($script:ActiveLogFile) {
+            Write-Host ("[LOG] Sanitized session log saved to: {0}" -f $script:ActiveLogFile) -ForegroundColor DarkGray
+        }
+        exit 0
+    }
 }
 
 if (-not $ApplyProfile) {
     Write-Host ""
     $confirm = (Read-Host "Type YES to create an automatic backup first and apply these changes (anything else cancels)").Trim()
     if ($confirm -ne 'YES') {
-        Write-SessionLog "User cancelled before backup/apply."
+        Write-CleanYourPCLog -Path $script:ActiveLogFile -Message "User cancelled before backup/apply."
         Write-Host "Cancelled. Nothing was modified." -ForegroundColor Yellow
         exit 0
     }
 }
 
-# Initialize default sanitized session log for real apply runs (collision-safe + read-only USB fallback)
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-if (-not $script:ActiveLogFile) {
-    $logsDir = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'logs') -FallbackLeaf 'logs'
-    $script:ActiveLogFile = Get-UniquePath -BasePath (Join-Path $logsDir "cleanyourpc-$stamp") -Extension '.log'
-    Write-SessionLog ("=== CleanYourPC v{0} | Mode={1} | OSBuild={2} | Admin={3} ===" -f $CleanYourPCVersion, $modeLabel, $osBuild, $isAdmin)
-}
-
-# ------------------------------------------------------------------------------
-# Step 1: Automatic Timestamped Backup Snapshot (ALWAYS BEFORE ANY CHANGE!)
-# ------------------------------------------------------------------------------
-Write-Host ""
-Write-Host "[STEP 1/2] Creating automatic backup BEFORE changing anything..." -ForegroundColor Cyan
-$backupsRoot = Resolve-WritableDir -PreferredPath (Join-Path $RepoRoot 'backups') -FallbackLeaf 'backups'
-$backupDir   = Get-UniquePath -BasePath (Join-Path $backupsRoot "backup-$stamp")
-New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-
-$svcBackup     = @()
-$taskBackup    = @()
-$startupBackup = @()
-$appxBackup    = @()
-$regBackup     = @()
-$powerBackup   = @()
-
-foreach ($s in $selected) {
-    switch ($s.Type) {
-        'service' {
-            $svcBackup += [ordered]@{ Name = $s.Extra.Name; StartMode = $s.Extra.StartMode; State = $s.Extra.State }
-        }
-        'task' {
-            $taskBackup += [ordered]@{ TaskName = $s.Extra.TaskName; TaskPath = $s.Extra.TaskPath; State = $s.Extra.State.ToString() }
-        }
-        'startup' {
-            $startupBackup += [ordered]@{ Name = $s.Extra.Name; Path = $s.Extra.Path; Value = $s.Extra.Value; ValueKind = $s.Extra.ValueKind }
-        }
-        'appx' {
-            $appxBackup += [ordered]@{ Name = $s.Extra.Name; PackageFullName = $s.Extra.PackageFullName; InstallLocation = $s.Extra.InstallLocation }
-        }
-        'tweak' {
-            if ($s.Extra.Kind -eq 'registry') {
-                foreach ($act in $s.Extra.Actions) {
-                    $regBackup += [ordered]@{
-                        Path     = $act.Path
-                        Name     = $act.Name
-                        HasValue = $act.Previous.HasValue
-                        Value    = $act.Previous.Value
-                        Type     = $act.Previous.Type
-                    }
-                }
-            } elseif ($s.Extra.Kind -eq 'power_ac') {
-                $powerBackup += [ordered]@{
-                    SchemeGuid      = $s.Extra.SchemeGuid
-                    Subgroup        = $s.Extra.Subgroup
-                    Setting         = $s.Extra.Setting
-                    PreviousACValue = $s.Extra.PreviousACValue
-                }
-            }
-        }
-    }
-}
-
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'services.json') -Content ($svcBackup | ConvertTo-Json -Depth 4)
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'tasks.json') -Content ($taskBackup | ConvertTo-Json -Depth 4)
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'startup.json') -Content ($startupBackup | ConvertTo-Json -Depth 4)
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'appx.json') -Content ($appxBackup | ConvertTo-Json -Depth 4)
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'registry.json') -Content ($regBackup | ConvertTo-Json -Depth 4)
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'power.json') -Content ($powerBackup | ConvertTo-Json -Depth 4)
-
-$manifest = [ordered]@{
-    version    = $CleanYourPCVersion
-    created_at = (Get-Date -Format 'o')
-    os_build   = $osBuild
-    is_admin   = $isAdmin
-    count      = $selected.Count
-    items      = @($selected | ForEach-Object { "$($_.Type):$($_.Target)" })
-}
-Write-Utf8NoBomFile -Path (Join-Path $backupDir 'manifest.json') -Content ($manifest | ConvertTo-Json -Depth 4)
-
-Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
-Write-SessionLog ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $selected.Count, $stamp)
-
-# Optional native Windows System Restore Point (when running as Admin, bypassing 24h throttle)
-if ($isAdmin) {
-    $wantRp = $CreateRestorePoint
-    if (-not $ApplyProfile -and -not $wantRp) {
-        $rpAns = (Read-Host "Also create a native Windows System Restore Point before applying? [y/N]").Trim().ToLower()
-        if ($rpAns -eq 'y' -or $rpAns -eq 'yes') { $wantRp = $true }
-    }
-    if ($wantRp) {
-        $rpResult = New-CleanYourPCRestorePoint -Description "CleanYourPC v$CleanYourPCVersion pre-change snapshot" -LogPath $script:ActiveLogFile
-        if ($rpResult.Status -eq 'Created') {
-            Write-Host "  [RESTORE-POINT] Windows System Restore Point created." -ForegroundColor Green
-        } else {
-            Write-Host ("  [RESTORE-POINT] Failed ({0}). JSON backup is still active." -f $rpResult.Message) -ForegroundColor Yellow
-        }
-    } else {
-        Write-SessionLog "[RESTORE-POINT] Skipped (not requested by user)."
-    }
-} else {
-    Write-SessionLog "[RESTORE-POINT] Skipped (not running as Administrator)."
-}
-
-# ------------------------------------------------------------------------------
-# Step 2: Apply Selected Changes (Re-checking Protected Guardrails First!)
-# ------------------------------------------------------------------------------
-Write-Host ""
-Write-Host "[STEP 2/2] Applying selected changes (re-verifying protected guardrails)..." -ForegroundColor Cyan
-$applied = 0
-$failed  = 0
-
-foreach ($s in $selected) {
-    if ($s.Type -ne 'tweak') {
-        $protReason = Test-IsProtected -Type $s.Type -TargetName $s.Target -ProtectedRules $protectedRules
-        if ($protReason) {
-            Write-Host ("  [BLOCKED] Refused to touch protected item {0}:{1} ({2})" -f $s.Type, $s.Target, $protReason) -ForegroundColor Red
-            Write-SessionLog ("[BLOCKED] {0}:{1} ({2})" -f $s.Type, $s.Target, $protReason)
-            continue
-        }
-    }
-
-    try {
-        switch ($s.Type) {
-            'appx' {
-                if ($s.NeedsAdmin) {
-                    Remove-AppxPackage -Package $s.Extra.PackageFullName -AllUsers -ErrorAction Stop
-                } else {
-                    Remove-AppxPackage -Package $s.Extra.PackageFullName -ErrorAction Stop
-                }
-                Write-Host ("  [OK] Removed Appx: {0}" -f $s.Target) -ForegroundColor Green
-                Write-SessionLog ("[OK] Removed appx:{0}" -f $s.Target)
-                $applied++
-            }
-            'service' {
-                $svcAction = if ($s.PSObject.Properties['ServiceAction'] -and $s.ServiceAction) { $s.ServiceAction } else { 'disable' }
-                if ($svcAction -eq 'manual') {
-                    try {
-                        Set-Service -Name $s.Target -StartupType Manual -ErrorAction Stop
-                    } catch {
-                        $scOut = sc.exe config "$($s.Target)" start= demand 2>&1
-                        if ($LASTEXITCODE -ne 0) {
-                            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Target)" -Name Start -Value 3 -ErrorAction Stop
-                        }
-                    }
-                    Write-Host ("  [OK] Set Service to Manual (on-demand): {0}" -f $s.Target) -ForegroundColor Green
-                    Write-SessionLog ("[OK] Set service:{0} -> Manual" -f $s.Target)
-                } else {
-                    if ($s.Extra.State -eq 'Running') {
-                        Stop-Service -Name $s.Target -Force -ErrorAction SilentlyContinue
-                    }
-                    try {
-                        Set-Service -Name $s.Target -StartupType Disabled -ErrorAction Stop
-                    } catch {
-                        $scOut = sc.exe config "$($s.Target)" start= disabled 2>&1
-                        if ($LASTEXITCODE -ne 0) {
-                            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$($s.Target)" -Name Start -Value 4 -ErrorAction Stop
-                        }
-                    }
-                    Write-Host ("  [OK] Disabled Service: {0}" -f $s.Target) -ForegroundColor Green
-                    Write-SessionLog ("[OK] Disabled service:{0}" -f $s.Target)
-                }
-                $applied++
-            }
-            'task' {
-                if ($s.Extra.State.ToString() -eq 'Running') {
-                    Stop-ScheduledTask -TaskName $s.Extra.TaskName -TaskPath $s.Extra.TaskPath -ErrorAction SilentlyContinue
-                }
-                Disable-ScheduledTask -TaskName $s.Extra.TaskName -TaskPath $s.Extra.TaskPath -ErrorAction Stop | Out-Null
-                Write-Host ("  [OK] Disabled Task: {0}{1}" -f $s.Extra.TaskPath, $s.Extra.TaskName) -ForegroundColor Green
-                Write-SessionLog ("[OK] Disabled task:{0}{1}" -f $s.Extra.TaskPath, $s.Extra.TaskName)
-                $applied++
-            }
-            'startup' {
-                Remove-ItemProperty -Path $s.Extra.Path -Name $s.Extra.Name -ErrorAction Stop
-                Write-Host ("  [OK] Removed Startup Entry: {0}" -f $s.Target) -ForegroundColor Green
-                Write-SessionLog ("[OK] Removed startup:{0}" -f $s.Target)
-                $applied++
-            }
-            'tweak' {
-                if ($s.Extra.Kind -eq 'registry') {
-                    foreach ($act in $s.Extra.Actions) {
-                        if (-not (Test-Path $act.Path)) { New-Item -Path $act.Path -Force -ErrorAction Stop | Out-Null }
-                        New-ItemProperty -Path $act.Path -Name $act.Name -Value $act.NewValue -PropertyType $act.Type -Force -ErrorAction Stop | Out-Null
-                    }
-                    Write-Host ("  [OK] Applied Tweak: {0}" -f $s.Name) -ForegroundColor Green
-                    Write-SessionLog ("[OK] Applied tweak:{0}" -f $s.Target)
-                    $applied++
-                } elseif ($s.Extra.Kind -eq 'power_ac') {
-                    powercfg /setacvalueindex $s.Extra.SchemeGuid $s.Extra.Subgroup $s.Extra.Setting $s.Extra.NewACValue | Out-Null
-                    powercfg /setactive $s.Extra.SchemeGuid | Out-Null
-                    Write-Host ("  [OK] Applied AC Power Fix: {0} ({1} -> {2})" -f $s.Name, $s.Extra.PreviousACValue, $s.Extra.NewACValue) -ForegroundColor Green
-                    Write-SessionLog ("[OK] Applied tweak:{0} (AC {1} -> {2})" -f $s.Target, $s.Extra.PreviousACValue, $s.Extra.NewACValue)
-                    $applied++
-                }
-            }
-        }
-    } catch {
-        Write-Host ("  [WARN] Failed {0}:{1} — {2}" -f $s.Type, $s.Target, $_.Exception.Message) -ForegroundColor Yellow
-        Write-SessionLog ("[WARN] Failed {0}:{1} - {2}" -f $s.Type, $s.Target, $_.Exception.Message)
-        $failed++
-    }
-}
-
-Write-SessionLog ("=== Complete | Applied={0} | Failed={1} ===" -f $applied, $failed)
-Write-Host ""
-Write-Host ("Done! Applied: {0} | Failed: {1}" -f $applied, $failed) -ForegroundColor Cyan
-Write-Host ("Session log (sanitized, safe to share for debugging): {0}" -f $script:ActiveLogFile) -ForegroundColor DarkGray
-Write-Host ("To undo everything anytime, run: .\tools\restore.ps1 -BackupDir `"{0}`"" -f $backupDir) -ForegroundColor DarkGray
+$null = Invoke-CleanYourPCBackupAndApply `
+    -Selected $selected `
+    -ProtectedRules $protectedRules `
+    -RepoRoot $RepoRoot `
+    -Version $CleanYourPCVersion `
+    -OsBuild $osBuild `
+    -IsAdmin $isAdmin `
+    -ModeLabel $modeLabel `
+    -LogFile $script:ActiveLogFile `
+    -ApplyProfile:$ApplyProfile `
+    -CreateRestorePoint:$CreateRestorePoint
