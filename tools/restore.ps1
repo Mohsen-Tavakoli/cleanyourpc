@@ -192,7 +192,7 @@ foreach ($dir in $targetDirs) {
                             Write-RestoreLog ("  [REG] Cleared added (Default) value on {0}" -f $r.Path) 'Green'
                         }
                     } else {
-                        $keyExistedBefore = ($r.PSObject.Properties['KeyExisted'] -and [bool]$r.KeyExisted)
+                        $keyExistedBefore = if ($r.PSObject.Properties['KeyExisted']) { [bool]$r.KeyExisted } else { $true }
                         Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction Stop
                         if (-not $keyExistedBefore) {
                             $kObj = Get-Item -Path $r.Path -ErrorAction SilentlyContinue

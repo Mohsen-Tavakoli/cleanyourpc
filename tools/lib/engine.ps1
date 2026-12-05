@@ -360,6 +360,7 @@ function Find-ActionableItems {
     $detected = @()
     $seenTargetKeys = @{}
     $catalogHandledTargets = @{}
+    $catalogTierFilteredTargets = @{}
     $catalogMatchedAppx = @{}
     $catalogMatchedStartup = @{}
     $runtimeBlocked = @()
@@ -378,6 +379,7 @@ function Find-ActionableItems {
                         $catalogHandledTargets[('service:' + $sv.Name.ToLower())] = $true
                     } elseif (($Tier -eq 'Safe' -and $cat.tier -ne 'safe') -or ($Tier -eq 'Optional' -and $cat.tier -ne 'optional')) {
                         $catalogHandledTargets[('service:' + $sv.Name.ToLower())] = $true
+                        $catalogTierFilteredTargets[('service:' + $sv.Name.ToLower())] = $true
                     }
                 }
             }
@@ -701,8 +703,10 @@ function Find-ActionableItems {
                     }
                 }
             } elseif ($pType -eq 'service') {
-                if ($catalogHandledTargets.ContainsKey(('service:' + $pRaw.ToLower()))) {
-                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Service already Manual/compliant or filtered by tier' }
+                if ($catalogTierFilteredTargets.ContainsKey(('service:' + $pRaw.ToLower()))) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Filtered out by -Tier $Tier" }
+                } elseif ($catalogHandledTargets.ContainsKey(('service:' + $pRaw.ToLower()))) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Service already Manual/compliant' }
                 } else {
                     $isDisabledSvc = $false
                     if ($Inventory.Source -eq 'snapshot' -and $Inventory.Snapshot) {
@@ -710,8 +714,9 @@ function Find-ActionableItems {
                         if ($hit.Count -gt 0) { $isDisabledSvc = $true }
                     } else {
                         try {
-                            $gs = Get-Service -Name $pRaw -ErrorAction Stop | Select-Object -First 1
-                            if ($gs -and $gs.StartType.ToString() -eq 'Disabled') { $isDisabledSvc = $true }
+                            $liveSvcPat = ConvertTo-LiveTargetPattern -Target $pRaw
+                            $gs = Get-Service -Name $liveSvcPat -ErrorAction Stop | Where-Object { $_.StartType.ToString() -eq 'Disabled' } | Select-Object -First 1
+                            if ($gs) { $isDisabledSvc = $true }
                         } catch {}
                     }
                     if ($isDisabledSvc) {
@@ -1083,8 +1088,8 @@ function Invoke-CleanYourPCBackupAndApply {
         $compliantCnt = @($ProfileOutcomes | Where-Object { $_.Status -eq 'already_compliant' }).Count
         $skippedCnt   = @($ProfileOutcomes | Where-Object { $_.Status -eq 'skipped' }).Count + $SkippedAdminCount
         $notFoundCnt  = @($ProfileOutcomes | Where-Object { $_.Status -eq 'not_found' }).Count
-        $blockedCnt   = if ($null -ne $BlockedTargets) { $BlockedTargets.Count } else { 0 }
-        $plannedCnt   = $ProfileOutcomes.Count + $blockedCnt
+        $blockedCnt   = @($ProfileOutcomes | Where-Object { $_.Status -eq 'blocked' }).Count
+        $plannedCnt   = $ProfileOutcomes.Count
         $sumLine = "=== Complete | Planned={0} | Applied={1} | Compliant={2} | Skipped={3} | NotFound={4} | Blocked={5} | Failed={6} ===" -f $plannedCnt, $applied, $compliantCnt, $skippedCnt, $notFoundCnt, $blockedCnt, $failed
         Write-CleanYourPCLog -Path $LogFile -Message $sumLine
         Write-Host ""

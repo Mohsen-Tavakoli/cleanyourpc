@@ -88,6 +88,7 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
     resolved_traps = sorted(b_traps - a_traps)
 
     return {
+        "degraded_warning": bool(before.get("degraded") or after.get("degraded")),
         "before_metrics": bm,
         "after_metrics": am,
         "deltas": {
@@ -119,9 +120,20 @@ def render_compare_markdown(diff: dict[str, Any]) -> str:
     lines = [
         "## Measured Before vs. After",
         "",
-        "| Metric | Before | After | Delta |",
-        "|---|---:|---:|---|",
     ]
+    if diff.get("degraded_warning"):
+        lines.extend(
+            [
+                "> **Warning:** One or both snapshots were marked `degraded` (CIM/WMI unavailable). Re-capture in an Administrator PowerShell for reliable deltas.",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "| Metric | Before | After | Delta |",
+            "|---|---:|---:|---|",
+        ]
+    )
     if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
         lines.append(
             f"| **Idle Free RAM** | `{bm['ram_free_gb']} GB` | `{am['ram_free_gb']} GB` | **{format_delta(d['ram_free_gb'], ' GB')}** |"
@@ -149,6 +161,8 @@ def render_compare_text(diff: dict[str, Any], version: str = VERSION) -> str:
         f"CleanYourPC v{version} — Before vs. After Snapshot Comparison",
         "=" * 72,
     ]
+    if diff.get("degraded_warning"):
+        lines.append("  [WARN] One or both snapshots were marked degraded (CIM/WMI blocked). Re-capture in Admin PowerShell.")
     if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
         lines.append(
             f"  Idle Free RAM     : {bm['ram_free_gb']} GB -> {am['ram_free_gb']} GB ({format_delta(d['ram_free_gb'], ' GB')})"

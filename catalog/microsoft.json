@@ -522,12 +522,12 @@
       "id": "appx:Microsoft.SurfaceHub",
       "type": "appx",
       "pattern": "Microsoft.SurfaceHub",
-      "name": "Surface Hub Diagnostic App (Conference Screens)",
+      "name": "Microsoft Surface App (Companion Utilities)",
       "category": "Optional Microsoft Apps",
       "tier": "optional",
       "os": ["win10", "win11"],
-      "description": "Companion/diagnostic app intended for wall-mounted Surface Hub conference room displays (distinct from the consumer Surface App and SurfaceService).",
-      "impact": "Safe to remove if you do not manage a Surface Hub display; reinstallable from Microsoft Store.",
+      "description": "Official Microsoft Surface Store app (packaged under Microsoft.SurfaceHub) for Surface Pen sensitivity, Smart Charging info, battery/warranty status, and Surface accessories (distinct from the protected SurfaceService hardware driver).",
+      "impact": "Keep on Surface devices if you use Smart Charging, Surface Pen, or Surface accessories; safe to remove if unused and reinstallable from Microsoft Store.",
       "needs_admin": false
     },
     {

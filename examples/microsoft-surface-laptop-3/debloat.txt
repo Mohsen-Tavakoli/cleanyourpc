@@ -7,7 +7,7 @@ appx:Microsoft.M365Companions                   # Retired taskbar People/Files/C
 appx:Microsoft.OneConnect                       # Retired Mobile Plans (cellular/eSIM) app
 appx:Microsoft.Messaging                        # Legacy SMS/Skype Messaging app
 appx:Microsoft.MicrosoftOfficeHub               # Microsoft 365 upsell launcher
-appx:Microsoft.SurfaceHub                       # Surface Hub conference-screen diagnostic (NOT Surface App)
+appx:Microsoft.SurfaceHub                       # Optional Microsoft Surface companion app (reinstallable; SurfaceService kept)
 appx:Microsoft.Whiteboard                       # Unused Whiteboard Store app
 appx:Microsoft.ZuneMusic                        # Unused Media Player / Groove Music
 appx:Microsoft.ZuneVideo                        # Unused Movies & TV

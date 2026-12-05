@@ -131,8 +131,12 @@ function ConvertFrom-BatteryReportXml {
         foreach ($b in $bats) {
             if (-not $b) { continue }
             $dVal = 0; $fVal = 0; $cVal = 0
-            if ($b.DesignCapacity -and [int]::TryParse("$($b.DesignCapacity)".Trim(), [ref]$dVal) -and $dVal -gt 0) { $design += $dVal }
-            if ($b.FullChargeCapacity -and [int]::TryParse("$($b.FullChargeCapacity)".Trim(), [ref]$fVal) -and $fVal -gt 0) { $full += $fVal }
+            $hasD = ($b.DesignCapacity -and [int]::TryParse("$($b.DesignCapacity)".Trim(), [ref]$dVal) -and $dVal -gt 0)
+            $hasF = ($b.FullChargeCapacity -and [int]::TryParse("$($b.FullChargeCapacity)".Trim(), [ref]$fVal) -and $fVal -gt 0)
+            if ($hasD -and $hasF) {
+                $design += $dVal
+                $full   += $fVal
+            }
             if ($b.CycleCount -and [int]::TryParse("$($b.CycleCount)".Trim(), [ref]$cVal) -and $cVal -gt 0) { $cycles += $cVal; $hasCyc = $true }
         }
         if ($design -gt 0 -and $full -gt 0) {
@@ -199,7 +203,7 @@ function Get-LaptopBatteryHealth {
         try {
             $null = powercfg /batteryreport /xml /output "$tmpXml" 2>$null
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $tmpXml)) {
-                $xmlRaw = Get-Content -LiteralPath $tmpXml -Raw -Encoding UTF8 -ErrorAction Stop
+                $xmlRaw = [System.IO.File]::ReadAllText($tmpXml)
                 $parsed = ConvertFrom-BatteryReportXml -XmlText $xmlRaw
                 if ($parsed) {
                     $designMwh  = $parsed.design_capacity_mwh
@@ -910,16 +914,35 @@ function ConvertFrom-NetshWlanInterfaces {
     <#
     .SYNOPSIS
         Parses `netsh wlan show interfaces` output into connected state, signal %, channel, and band.
+        Optionally scopes parsing to a specific Windows interface name (e.g., "Wi-Fi").
     #>
-    param([AllowEmptyCollection()][string[]]$Lines = @())
+    param(
+        [AllowEmptyCollection()][string[]]$Lines = @(),
+        [string]$InterfaceName = ''
+    )
 
     $connected = $false
     $signalPct = $null
     $channel   = $null
     $band      = $null
+    $inTarget  = [string]::IsNullOrWhiteSpace($InterfaceName)
+    $foundAny  = $false
 
     foreach ($ln in $Lines) {
         if (-not $ln) { continue }
+        if ($ln -match '^\s*Name\s*:\s*(.+)$') {
+            $curIf = $matches[1].Trim()
+            if (-not [string]::IsNullOrWhiteSpace($InterfaceName)) {
+                if ($foundAny) { break }
+                $inTarget = ($curIf -ieq $InterfaceName)
+                if ($inTarget) { $foundAny = $true }
+            } else {
+                if ($foundAny) { break }
+                $foundAny = $true
+            }
+            continue
+        }
+        if (-not $inTarget) { continue }
         if ($ln -match '^\s*State\s*:\s*(.+)$') {
             if ($matches[1].Trim() -ieq 'connected') { $connected = $true }
         } elseif ($ln -match '^\s*Signal\s*:\s*(\d+)\s*%') {
@@ -946,10 +969,11 @@ function ConvertFrom-NetshWlanInterfaces {
 }
 
 function Get-WifiLinkQuality {
+    param([string]$InterfaceName = '')
     try {
         $raw = @(netsh wlan show interfaces 2>$null)
         if ($LASTEXITCODE -eq 0 -and $raw.Count -gt 0) {
-            return (ConvertFrom-NetshWlanInterfaces -Lines $raw)
+            return (ConvertFrom-NetshWlanInterfaces -Lines $raw -InterfaceName $InterfaceName)
         }
     } catch {}
     return [ordered]@{

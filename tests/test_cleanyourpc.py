@@ -771,6 +771,16 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         diff = cleanyourpc.compare_snapshots(before, after)
         self.assertEqual(diff["disabled_services"], ["CDPUserSvc_<session>"])
         self.assertEqual(diff["manual_services"], [])
+        self.assertFalse(diff["degraded_warning"])
+
+        # Degraded before-snapshot surfaces warning in compare.py & before/after report.py
+        before_deg = json.loads(json.dumps(before))
+        before_deg["degraded"] = True
+        deg_diff = cleanyourpc.compare_snapshots(before_deg, after)
+        self.assertTrue(deg_diff["degraded_warning"])
+        self.assertIn("degraded", cleanyourpc.render_compare_markdown(deg_diff))
+        self.assertIn("degraded", cleanyourpc.render_compare_text(deg_diff))
+        self.assertIn("Degraded Snapshot:", cleanyourpc.render_html_report(before_deg, after))
 
 
 if __name__ == "__main__":

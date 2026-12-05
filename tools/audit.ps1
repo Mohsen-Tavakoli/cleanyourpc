@@ -238,7 +238,7 @@ Write-AuditLine "--- Offline Driver Health (GPU / Wi-Fi / BT / Chipset / LAN / S
 
 $pnpDrivers = @()
 try { $pnpDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop) } catch { $auditWarnings += "Win32_PnPSignedDriver unavailable: $($_.Exception.Message)" }
-$driverRecords = Resolve-DriverHealthRecords -RawDrivers $pnpDrivers -Now $now -IsSurfaceOem:$isSurfaceOem
+$driverRecords = @(Resolve-DriverHealthRecords -RawDrivers $pnpDrivers -Now $now -IsSurfaceOem:$isSurfaceOem)
 if ($driverRecords.Count -eq 0) {
     Write-AuditLine "  No matching signed hardware drivers reported." 'DarkGray'
 } else {

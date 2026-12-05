@@ -35,6 +35,10 @@
     Run an optional live IPv4/IPv6 latency benchmark across Cloudflare, Google, and Quad9 (gracefully skipped offline).
 .PARAMETER EnableDoH
     Enable native Windows 11 DNS-over-HTTPS (AutoUpgrade) for the selected DNS servers (backed up & reversible).
+.PARAMETER IncludeUsbOnModernStandby
+    Opt-in override to include USB Root Hub / Host Controller power-off tweaks on Modern Standby (S0ix) laptops.
+.PARAMETER ForceWifiBandTuning
+    Opt-in override to apply Preferred Band and Roaming Aggressiveness tweaks even on a strong, drop-free 5/6 GHz Wi-Fi link.
 #>
 param(
     [switch]$DryRun,
@@ -297,7 +301,7 @@ if (-not $SkipNdisFilters) {
 # --- 4. Plan Dynamic Wi-Fi Advanced Properties (validating ValidRegistryValues & ValidDisplayValues) ---
 $plannedWifiProps = @()
 if (-not $SkipWifiProps -and $wifi) {
-    $linkQual = Get-WifiLinkQuality
+    $linkQual = Get-WifiLinkQuality -InterfaceName $wifi.Name
     $wifi72h  = Get-WifiEventHealth72h
     $strongCleanLink = (
         $linkQual.connected -and

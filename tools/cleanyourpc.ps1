@@ -169,6 +169,15 @@ $matchResult = Find-ActionableItems `
 
 $detected        = @($matchResult.Items)
 $profileOutcomes = @($matchResult.ProfileOutcomes)
+if ($ProfilePath) {
+    foreach ($pb in @($blockedTargets)) {
+        $profileOutcomes += [PSCustomObject]@{
+            PlanLine = ("{0}:{1}" -f $pb.Type, $pb.Target.ToLower())
+            Status   = 'blocked'
+            Reason   = $pb.Reason
+        }
+    }
+}
 foreach ($rb in @($matchResult.RuntimeBlocked)) {
     $blockedTargets += $rb
     if (-not $quietUi) {
@@ -179,6 +188,7 @@ foreach ($rb in @($matchResult.RuntimeBlocked)) {
 $compliantOutcomes = @($profileOutcomes | Where-Object { $_.Status -eq 'already_compliant' })
 $skippedOutcomes   = @($profileOutcomes | Where-Object { $_.Status -eq 'skipped' })
 $notFoundOutcomes  = @($profileOutcomes | Where-Object { $_.Status -eq 'not_found' })
+$blockedOutcomes   = @($profileOutcomes | Where-Object { $_.Status -eq 'blocked' })
 
 if ($ProfilePath -and -not $quietUi) {
     foreach ($co in $compliantOutcomes) {
@@ -209,12 +219,12 @@ if ($Json) {
         })
         profile_summary       = $(if ($ProfilePath) {
             [ordered]@{
-                planned           = ($profileOutcomes.Count + $blockedTargets.Count)
+                planned           = $profileOutcomes.Count
                 pending           = $detected.Count
                 already_compliant = $compliantOutcomes.Count
                 skipped           = $skippedOutcomes.Count
                 not_found         = $notFoundOutcomes.Count
-                blocked           = $blockedTargets.Count
+                blocked           = $blockedOutcomes.Count
             }
         } else { $null })
         profile_outcomes      = $(if ($ProfilePath) {
@@ -257,8 +267,8 @@ Write-Host ("  Safety guardrails active: {0} hard-protected OS/AV/hardware/contr
 if ($detected.Count -eq 0) {
     Write-Host ""
     if ($ProfilePath) {
-        $plannedCnt = $profileOutcomes.Count + $blockedTargets.Count
-        $sumMsg = "Profile Summary: Planned={0} | Pending=0 | Already Compliant={1} | Skipped={2} | Not Found={3} | Blocked={4}" -f $plannedCnt, $compliantOutcomes.Count, $skippedOutcomes.Count, $notFoundOutcomes.Count, $blockedTargets.Count
+        $plannedCnt = $profileOutcomes.Count
+        $sumMsg = "Profile Summary: Planned={0} | Pending=0 | Already Compliant={1} | Skipped={2} | Not Found={3} | Blocked={4}" -f $plannedCnt, $compliantOutcomes.Count, $skippedOutcomes.Count, $notFoundOutcomes.Count, $blockedOutcomes.Count
         Write-Host $sumMsg -ForegroundColor Cyan
         Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $sumMsg
     }
@@ -378,6 +388,13 @@ Write-Host ("  Review Summary: {0} item(s) selected" -f $selected.Count) -Foregr
 Write-Host "========================================================================" -ForegroundColor Cyan
 
 if ($selected.Count -eq 0) {
+    if ($ProfilePath) {
+        $plannedCnt = $profileOutcomes.Count
+        $skipTot = $skippedOutcomes.Count + $skippedAdminCount
+        $sumMsg = "Profile Summary: Planned={0} | Selected=0 | Already Compliant={1} | Skipped={2} | Not Found={3} | Blocked={4}" -f $plannedCnt, $compliantOutcomes.Count, $skipTot, $notFoundOutcomes.Count, $blockedOutcomes.Count
+        Write-Host $sumMsg -ForegroundColor Cyan
+        Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $sumMsg
+    }
     Write-Host "No items selected. Nothing was modified." -ForegroundColor Green
     exit 0
 }
@@ -421,8 +438,8 @@ if ($DryRun) {
 
     if (-not $proceedToApply) {
         if ($ProfilePath) {
-            $plannedCnt = $profileOutcomes.Count + $blockedTargets.Count
-            $drySum = "Profile Summary: Planned={0} | Pending={1} | Already Compliant={2} | Skipped={3} | Not Found={4} | Blocked={5}" -f $plannedCnt, $selected.Count, $compliantOutcomes.Count, $skippedOutcomes.Count, $notFoundOutcomes.Count, $blockedTargets.Count
+            $plannedCnt = $profileOutcomes.Count
+            $drySum = "Profile Summary: Planned={0} | Pending={1} | Already Compliant={2} | Skipped={3} | Not Found={4} | Blocked={5}" -f $plannedCnt, $selected.Count, $compliantOutcomes.Count, ($skippedOutcomes.Count + $skippedAdminCount), $notFoundOutcomes.Count, $blockedOutcomes.Count
             Write-Host $drySum -ForegroundColor Cyan
             Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $drySum
         }

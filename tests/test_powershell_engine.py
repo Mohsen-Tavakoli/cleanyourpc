@@ -400,10 +400,10 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertEqual(man_payload["counts"]["total"], 0, "Already-Manual catalog service must not fall back to disable")
             self.assertEqual(man_payload["profile_summary"]["already_compliant"], 1)
 
-            # Verify per-line profile outcomes: already_compliant + not_found + unknown tweak
+            # Verify per-line profile outcomes: already_compliant + not_found + unknown tweak + wildcard runtime-blocked (no double-count)
             mixed_plan = Path(td) / "mixed.plan.txt"
             mixed_plan.write_text(
-                "service:MapsBroker\nappx:CleanYourPC.NonExistentApp\ntweak:nonexistent-tweak-id\n",
+                "service:MapsBroker\nappx:CleanYourPC.NonExistentApp\ntweak:nonexistent-tweak-id\nservice:*Defend*\n",
                 encoding="utf-8",
             )
             mix_res = run_ps(
@@ -421,9 +421,10 @@ class TestPowerShellEngine(unittest.TestCase):
             )
             self.assertEqual(mix_res.returncode, 0, mix_res.stderr)
             mix_payload = json.loads(mix_res.stdout)
-            self.assertEqual(mix_payload["profile_summary"]["planned"], 3)
+            self.assertEqual(mix_payload["profile_summary"]["planned"], 4)
             self.assertEqual(mix_payload["profile_summary"]["already_compliant"], 1)
             self.assertEqual(mix_payload["profile_summary"]["not_found"], 2)
+            self.assertEqual(mix_payload["profile_summary"]["blocked"], 1)
 
             # -ApplyProfile -Json without -DryRun must fail fast rather than silently skipping apply
             bad_res = run_ps(
@@ -495,7 +496,7 @@ class TestPowerShellEngine(unittest.TestCase):
             "  [PSCustomObject]@{ DeviceName='Intel(R) Dynamic Tuning Processor Participant'; DeviceClass='System'; Manufacturer='Intel'; DriverVersion='8.7.10802.26924'; DriverDate=[datetime]'2022-04-10'; InfName='oem105.inf' }"
             "); "
             "$drvs = Resolve-DriverHealthRecords -RawDrivers $rawDrvs -Now ([datetime]'2026-12-04') -IsSurfaceOem:$true; "
-            "$wlan = ConvertFrom-NetshWlanInterfaces -Lines @('    State                  : connected', '    Channel                : 48', '    Signal                 : 92%'); "
+            "$wlan = ConvertFrom-NetshWlanInterfaces -Lines @('    Name                   : Wi-Fi 2', '    State                  : disconnected', '    Name                   : Wi-Fi', '    State                  : connected', '    Channel                : 48', '    Signal                 : 92%') -InterfaceName 'Wi-Fi'; "
             "$emptyArr = ConvertTo-JsonArrayString -Items @(); "
             "$oneArr = ConvertTo-JsonArrayString -Items @([ordered]@{ a = 1 }); "
             "[ordered]@{ bat=$bat; codec=$codec; drvs=$drvs; wlan=$wlan; empty_arr=$emptyArr; one_arr=$oneArr } | ConvertTo-Json -Depth 6 -Compress"

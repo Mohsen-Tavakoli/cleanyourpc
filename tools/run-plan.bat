@@ -20,7 +20,8 @@ if not exist "%PLAN_PATH%" (
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo Requesting Administrator privileges ^(UAC^) to preview and apply "%PLAN_PATH%"...
-    powershell.exe -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '\"%PLAN_PATH%\"' -Verb RunAs"
+    set "CYP_SELF=%~f0"
+    powershell.exe -NoProfile -Command "Start-Process -FilePath $env:CYP_SELF -ArgumentList ('\"' + $env:PLAN_PATH + '\"') -Verb RunAs"
     exit /b %errorlevel%
 )
 
@@ -28,17 +29,18 @@ set /p CYP_VER=<"%REPO_ROOT%\VERSION"
 title CleanYourPC v%CYP_VER% - Plan Runner (Admin)
 echo ========================================================================
 echo   CleanYourPC v%CYP_VER% - Self-Elevating Plan Runner ^(Admin^)
-echo   Plan: %PLAN_PATH%
+echo   Plan: "%PLAN_PATH%"
 echo ========================================================================
 echo.
 echo [STEP 1/2] Running Dry-Run Preview ^(zero changes^)...
 echo.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\tools\cleanyourpc.ps1" -ProfilePath "%PLAN_PATH%" -ApplyProfile -DryRun
-if %errorlevel% neq 0 (
+set "RC=%errorlevel%"
+if %RC% neq 0 (
     echo.
-    echo [ERROR] Dry-Run preview failed ^(exit %errorlevel%^). Nothing was changed.
+    echo [ERROR] Dry-Run preview failed ^(exit %RC%^). Nothing was changed.
     pause
-    exit /b %errorlevel%
+    endlocal & exit /b %RC%
 )
 
 echo.
@@ -47,13 +49,13 @@ set /p CONFIRM=Type YES to create a backup + System Restore Point and apply this
 if not "%CONFIRM%"=="YES" (
     echo Cancelled. Nothing was modified.
     pause
-    exit /b 0
+    endlocal & exit /b 0
 )
 
 echo.
 echo [STEP 2/2] Backing up and applying plan...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%REPO_ROOT%\tools\cleanyourpc.ps1" -ProfilePath "%PLAN_PATH%" -ApplyProfile -CreateRestorePoint
+set "RC=%errorlevel%"
 echo.
 pause
-endlocal
-exit /b %errorlevel%
+endlocal & exit /b %RC%

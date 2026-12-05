@@ -77,7 +77,7 @@ def compute_health_score(snapshot: dict[str, Any]) -> dict[str, Any]:
 
     battery = snapshot.get("battery_health") or {}
     hpct = battery.get("health_pct")
-    if battery.get("present") and isinstance(hpct, (int, float)) and hpct < 70:
+    if battery.get("present") and isinstance(hpct, (int, float)) and not isinstance(hpct, bool) and hpct < 70:
         score -= 8
         deductions.append(f"-8 (degraded battery {hpct}%)")
 
@@ -388,11 +388,12 @@ def render_html_report(
         else "<p class='muted'>Zero deductions — clean hardware, drivers, and hygiene checks.</p>"
     )
 
+    any_degraded = bool(active.get("degraded") or (snapshot.get("degraded") if after is not None else False))
     degraded_banner = (
         "<div class='callout warn' style='margin-bottom:16px;'><strong>Degraded Snapshot:</strong> "
-        "Core Windows CIM/WMI collectors were unavailable when this audit was captured (e.g., restricted sandbox). "
+        "Core Windows CIM/WMI collectors were unavailable when at least one audit snapshot was captured (e.g., restricted sandbox). "
         "Re-run <code>tools\\audit.ps1</code> in an Administrator PowerShell before comparing or tuning.</div>"
-        if active.get("degraded")
+        if any_degraded
         else ""
     )
 

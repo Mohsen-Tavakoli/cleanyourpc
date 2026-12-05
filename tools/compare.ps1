@@ -35,12 +35,23 @@ function Normalize-PerUserServiceName {
     return ($Name -replace '_[0-9a-fA-F]{4,}$', '_<session>')
 }
 
+$script:InvCulture = [System.Globalization.CultureInfo]::InvariantCulture
+
+function Format-InvariantNum {
+    param($Value)
+    if ($null -eq $Value) { return 'n/a' }
+    if ($Value -is [IFormattable]) {
+        return $Value.ToString($null, $script:InvCulture)
+    }
+    return "$Value"
+}
+
 function Format-SignedDelta {
     param($Value, [string]$Unit = '')
     if ($null -eq $Value) { return 'n/a' }
     $num = [double]$Value
     $sign = if ($num -gt 0) { '+' } else { '' }
-    return ("{0}{1}{2}" -f $sign, $Value, $Unit)
+    return ("{0}{1}{2}" -f $sign, (Format-InvariantNum $Value), $Unit)
 }
 
 function Get-SnapshotMetrics {
@@ -101,7 +112,7 @@ if (-not $Before -and -not $After) {
     $snapDir = Join-Path $RepoRoot 'snapshots'
     $allSnaps = @()
     if (Test-Path $snapDir) {
-        $allSnaps = @(Get-ChildItem -Path $snapDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
+        $allSnaps = @(Get-ChildItem -Path $snapDir -Filter '*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime, Name)
     }
     if ($allSnaps.Count -lt 2) {
         Write-Error "Need at least 2 audit snapshots in '$snapDir' (or pass -Before <file1.json> -After <file2.json>)."
@@ -202,18 +213,24 @@ if ($Json) {
 if ($Markdown) {
     $lines = @(
         '## Measured Before vs. After',
-        '',
+        ''
+    )
+    if ($degradedWarn) {
+        $lines += '> **Warning:** One or both snapshots were marked `degraded` (CIM/WMI unavailable). Re-capture in an Administrator PowerShell for reliable deltas.'
+        $lines += ''
+    }
+    $lines += @(
         '| Metric | Before | After | Delta |',
         '|---|---:|---:|---|'
     )
     if ($null -ne $bm.ram_free_gb -and $null -ne $am.ram_free_gb) {
-        $lines += ("| **Idle Free RAM** | ``{0} GB`` | ``{1} GB`` | **{2}** |" -f $bm.ram_free_gb, $am.ram_free_gb, (Format-SignedDelta $diff.deltas.ram_free_gb ' GB'))
+        $lines += ("| **Idle Free RAM** | ``{0} GB`` | ``{1} GB`` | **{2}** |" -f (Format-InvariantNum $bm.ram_free_gb), (Format-InvariantNum $am.ram_free_gb), (Format-SignedDelta $diff.deltas.ram_free_gb ' GB'))
     }
     $lines += ("| **Running Services** | ``{0}`` | ``{1}`` | **{2}** |" -f $bm.running_services, $am.running_services, (Format-SignedDelta $diff.deltas.running_services))
     $lines += ("| **Non-Framework Appx** | ``{0}`` | ``{1}`` | **{2}** |" -f $bm.appx_count, $am.appx_count, (Format-SignedDelta $diff.deltas.appx_count))
     $lines += ("| **Startup Entries** | ``{0}`` | ``{1}`` | **{2}** |" -f $bm.startup_count, $am.startup_count, (Format-SignedDelta $diff.deltas.startup_count))
     if ($null -ne $bm.c_free_gb -and $null -ne $am.c_free_gb) {
-        $lines += ("| **C: Drive Free Space** | ``{0} GB`` | ``{1} GB`` | **{2}** |" -f $bm.c_free_gb, $am.c_free_gb, (Format-SignedDelta $diff.deltas.c_free_gb ' GB'))
+        $lines += ("| **C: Drive Free Space** | ``{0} GB`` | ``{1} GB`` | **{2}** |" -f (Format-InvariantNum $bm.c_free_gb), (Format-InvariantNum $am.c_free_gb), (Format-SignedDelta $diff.deltas.c_free_gb ' GB'))
     }
     Write-Output ($lines -join "`n")
     exit 0
@@ -229,14 +246,14 @@ if ($degradedWarn) {
 }
 Write-Host ""
 if ($null -ne $bm.ram_free_gb -and $null -ne $am.ram_free_gb) {
-    Write-Host ("  Idle Free RAM     : {0} GB -> {1} GB ({2})" -f $bm.ram_free_gb, $am.ram_free_gb, (Format-SignedDelta $diff.deltas.ram_free_gb ' GB'))
+    Write-Host ("  Idle Free RAM     : {0} GB -> {1} GB ({2})" -f (Format-InvariantNum $bm.ram_free_gb), (Format-InvariantNum $am.ram_free_gb), (Format-SignedDelta $diff.deltas.ram_free_gb ' GB'))
 }
 Write-Host ("  Running Services  : {0} -> {1} ({2})" -f $bm.running_services, $am.running_services, (Format-SignedDelta $diff.deltas.running_services))
 Write-Host ("  Store Apps (Appx) : {0} -> {1} ({2})" -f $bm.appx_count, $am.appx_count, (Format-SignedDelta $diff.deltas.appx_count))
 $disNote = if ($am.startup_disabled -gt 0) { " (+$($am.startup_disabled) disabled in Task Manager)" } else { '' }
 Write-Host ("  Active Startups   : {0} -> {1} ({2}){3}" -f $bm.startup_count, $am.startup_count, (Format-SignedDelta $diff.deltas.startup_count), $disNote)
 if ($null -ne $bm.c_free_gb -and $null -ne $am.c_free_gb) {
-    Write-Host ("  C: Free Space     : {0} GB -> {1} GB ({2})" -f $bm.c_free_gb, $am.c_free_gb, (Format-SignedDelta $diff.deltas.c_free_gb ' GB'))
+    Write-Host ("  C: Free Space     : {0} GB -> {1} GB ({2})" -f (Format-InvariantNum $bm.c_free_gb), (Format-InvariantNum $am.c_free_gb), (Format-SignedDelta $diff.deltas.c_free_gb ' GB'))
 }
 Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
 Write-Host ("  Removed Appx      : {0}" -f $removedAppx.Count) -ForegroundColor Green
