@@ -66,7 +66,22 @@ Write-AuditLine ""
 Write-AuditLine "--- System Snapshot ---" 'Yellow'
 Write-AuditLine ("  OS       : {0} (Build {1}, tag={2}, Admin={3})" -f $osCaption, $osBuild, $osTag, $isAdmin)
 Write-AuditLine ("  Hardware : {0} {1}{2}" -f $vendor, $model, $(if ($powerPlatform.modern_standby) { ' [Modern Standby S0ix]' } else { '' }))
+$cpuTelemetry = Get-CpuLiveTelemetry -CpuObj $cpu
 if ($cpu)  { Write-AuditLine ("  CPU      : {0} ({1}C/{2}T)" -f $cpu.Name.Trim(), $cpu.NumberOfCores, $cpu.NumberOfLogicalProcessors) }
+$cpuLiveParts = @()
+if ($null -ne $cpuTelemetry.load_pct) { $cpuLiveParts += ("Load: {0}%" -f $cpuTelemetry.load_pct) }
+if ($null -ne $cpuTelemetry.est_clock_mhz) {
+    $clkTxt = if ($null -ne $cpuTelemetry.base_clock_mhz -and $cpuTelemetry.est_clock_mhz -ne $cpuTelemetry.base_clock_mhz) {
+        "Clock: {0} MHz (Base {1} MHz)" -f $cpuTelemetry.est_clock_mhz, $cpuTelemetry.base_clock_mhz
+    } else {
+        "Clock: {0} MHz" -f $cpuTelemetry.est_clock_mhz
+    }
+    $cpuLiveParts += $clkTxt
+}
+if ($null -ne $cpuTelemetry.acpi_temp_c) { $cpuLiveParts += ("ACPI Thermal: {0} C" -f $cpuTelemetry.acpi_temp_c) }
+if ($cpuLiveParts.Count -gt 0) {
+    Write-AuditLine ("  CPU Live : {0}" -f ($cpuLiveParts -join ' | ')) 'DarkGray'
+}
 if ($bios) {
     $biosDateStr = if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('yyyy-MM-dd') } else { 'unknown' }
     Write-AuditLine ("  BIOS     : {0} ({1})" -f $bios.SMBIOSBIOSVersion, $biosDateStr)
@@ -90,26 +105,23 @@ foreach ($g in $gpus) {
     }
 }
 
-$nvTelemetry = $null
-$nvSmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
-if ($nvSmi) {
-    try {
-        $nvLine = (& $nvSmi.Source --query-gpu=name,temperature.gpu,power.draw,power.limit,clocks_throttle_reasons.sw_thermal_slowdown --format=csv,noheader,nounits 2>$null) | Select-Object -First 1
-        if ($nvLine) {
-            $parts = @($nvLine -split ',\s*')
-            if ($parts.Count -ge 5) {
-                $nvTelemetry = [ordered]@{
-                    name            = $parts[0]
-                    temp_c          = $parts[1]
-                    power_draw_w    = $parts[2]
-                    power_limit_w   = $parts[3]
-                    thermal_throttl = $parts[4]
-                }
-                $pwrLabel = if ($parts[3] -and $parts[3] -notmatch 'N/A') { "{0}W / {1}W" -f $parts[2], $parts[3] } else { "{0}W" -f $parts[2] }
-                Write-AuditLine ("  NVIDIA   : {0} | Temp: {1} C | Power: {2} | Thermal Throttle: {3}" -f $parts[0], $parts[1], $pwrLabel, $parts[4]) 'DarkGray'
-            }
-        }
-    } catch {}
+$nvTelemetry = Get-NvidiaGpuTelemetry
+if ($nvTelemetry) {
+    $nvParts = @($nvTelemetry.name)
+    if ($null -ne $nvTelemetry.temp_c) { $nvParts += ("Temp: {0} C" -f $nvTelemetry.temp_c) }
+    if ($null -ne $nvTelemetry.fan_speed_pct) { $nvParts += ("Fan: {0}%" -f $nvTelemetry.fan_speed_pct) }
+    if ($null -ne $nvTelemetry.utilization_pct) {
+        $uTxt = if ($nvTelemetry.pstate) { "Util: {0}% ({1})" -f $nvTelemetry.utilization_pct, $nvTelemetry.pstate } else { "Util: {0}%" -f $nvTelemetry.utilization_pct }
+        $nvParts += $uTxt
+    } elseif ($nvTelemetry.pstate) {
+        $nvParts += ("State: {0}" -f $nvTelemetry.pstate)
+    }
+    if ($null -ne $nvTelemetry.power_draw_w) {
+        $pwrLabel = if ($nvTelemetry.power_limit_w) { "{0}W / {1}W" -f $nvTelemetry.power_draw_w, $nvTelemetry.power_limit_w } else { "{0}W" -f $nvTelemetry.power_draw_w }
+        $nvParts += ("Power: {0}" -f $pwrLabel)
+    }
+    if ($nvTelemetry.thermal_throttl) { $nvParts += ("Thermal Throttle: {0}" -f $nvTelemetry.thermal_throttl) }
+    Write-AuditLine ("  NVIDIA   : {0}" -f ($nvParts -join ' | ')) 'DarkGray'
 }
 
 # --- 2. Inventory Counts (with StartupApproved\Run awareness) ---
@@ -397,6 +409,7 @@ foreach ($g in $gpus) {
         $traps += ("Display on '{0}' is running at {1}Hz, below its reported {2}Hz max. Check Settings -> System -> Display -> Advanced display." -f $g.Name, $g.CurrentRefreshRate, $g.MaxRefreshRate)
     }
 }
+foreach ($nvt in (Get-NvidiaGpuTraps -NvidiaTelemetry $nvTelemetry)) { $traps += $nvt }
 
 # 6e. Wi-Fi / Bluetooth / Chipset Aging Drivers (> 2 years) & Non-OK PnP Devices
 foreach ($dr in $driverRecords) {
@@ -598,6 +611,7 @@ $snapshot = [ordered]@{
         gpus_checked   = @($gpuCodec.gpus_checked)
         recommendation = $gpuCodec.recommendation
     }
+    cpu_telemetry     = $cpuTelemetry
     nvidia_smi        = $nvTelemetry
     drivers           = @($driverRecords)
     pnp_errors        = @($pnpErrors)

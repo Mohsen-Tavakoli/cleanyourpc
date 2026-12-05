@@ -279,6 +279,7 @@ class TestPowerShellEngine(unittest.TestCase):
                 "storage_health",
                 "battery_health",
                 "gpu_codec_advisory",
+                "cpu_telemetry",
                 "power_platform",
                 "process_summary",
                 "security_hygiene",
@@ -286,6 +287,34 @@ class TestPowerShellEngine(unittest.TestCase):
             ):
                 self.assertIn(key, data, f"Missing v4 snapshot field: {key}")
             self.assertNotRegex(raw, r"S-1-5-21-\d+-\d+-\d+-\d+", "Snapshot must scrub Windows User SIDs")
+
+    def test_audit_checks_cpu_and_nvidia_telemetry_helpers(self) -> None:
+        import json
+
+        checks_ps = TOOLS_DIR / "lib" / "audit-checks.ps1"
+        cmd = (
+            f". '{checks_ps}'; "
+            "$desk = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1080, 58, 85, 50.10, 240.00, 3, P0, Not Active'; "
+            "$deskTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $desk); "
+            "$lap = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1660 Ti, 86, [N/A], 65.00, [N/A], 98, P0, Active'; "
+            "$lapTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $lap); "
+            "$fakeCpu = [PSCustomObject]@{ Name='Intel Core i7-7700K'; NumberOfCores=4; NumberOfLogicalProcessors=8; MaxClockSpeed=4200; CurrentClockSpeed=4200; LoadPercentage=14 }; "
+            "$cpuTel = Get-CpuLiveTelemetry -CpuObj $fakeCpu; "
+            "$out = [ordered]@{ desk=$desk; desk_traps=$deskTraps; lap=$lap; lap_traps=$lapTraps; cpu=$cpuTel }; "
+            "$out | ConvertTo-Json -Depth 5 -Compress"
+        )
+        res = run_ps(["-Command", cmd])
+        self.assertEqual(res.returncode, 0, f"audit-checks helper test failed:\n{res.stderr}")
+        parsed = json.loads(res.stdout)
+        self.assertEqual(parsed["desk"]["fan_speed_pct"], "85")
+        self.assertEqual(parsed["desk"]["utilization_pct"], "3")
+        self.assertEqual(parsed["desk"]["pstate"], "P0")
+        self.assertTrue(any("fan is running high" in t for t in parsed["desk_traps"]), f"Got: {parsed['desk_traps']}")
+        self.assertIsNone(parsed["lap"]["fan_speed_pct"])
+        self.assertIsNone(parsed["lap"]["power_limit_w"])
+        self.assertTrue(any("thermal throttling is ACTIVE" in t for t in parsed["lap_traps"]), f"Got: {parsed['lap_traps']}")
+        self.assertEqual(parsed["cpu"]["name"], "Intel Core i7-7700K")
+        self.assertEqual(parsed["cpu"]["base_clock_mhz"], 4200)
 
     def test_cleanyourpc_from_snapshot_and_native_json_output(self) -> None:
         import json

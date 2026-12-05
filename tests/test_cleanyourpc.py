@@ -621,6 +621,8 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             "storage_health": {"disks": [{"friendly_name": "NVMe SSD", "media_type": "SSD", "size_gb": 500, "health_status": "Healthy", "wear_pct": 12, "temperature_c": 38, "read_errors_total": 0, "write_errors_total": 0}], "requires_admin": False},
             "battery_health": {"present": True, "charge_pct": 95, "design_capacity_mwh": 70000, "full_charge_capacity_mwh": 45000, "health_pct": 64.3, "requires_admin": False},
             "gpu_codec_advisory": {"av1_hw_decode": False, "vp9_hw_decode": True, "gpus_checked": ["GTX 1660 Ti"], "recommendation": "Block AV1 only to keep VP9 hardware decode."},
+            "cpu_telemetry": {"name": "Intel Core i7-7700K", "cores": 4, "logical_processors": 8, "load_pct": 18, "base_clock_mhz": 4200, "est_clock_mhz": 4410, "acpi_temp_c": 52.5},
+            "nvidia_smi": {"name": "NVIDIA GeForce GTX 1080", "temp_c": "58", "fan_speed_pct": "45", "power_draw_w": "50.10", "power_limit_w": "240.00", "utilization_pct": "4", "pstate": "P0", "thermal_throttl": "Not Active"},
             "drivers": [{"role": "GPU", "device": "GTX 1660 Ti", "driver_version": "610.91", "driver_date": "2026-10-01", "status": "OK"}],
             "pnp_errors": [],
             "usb_wifi_health": {"usb_hub_power_off_count": 0, "oem_ndis_filters": []},
@@ -662,6 +664,11 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         self.assertIn("CleanYourPC Health Scorecard", html_single)
         self.assertIn("Modern Standby (S0ix)", html_single)
         self.assertIn("Video Decode Advisory (AV1)", html_single)
+        self.assertIn("Live CPU Telemetry", html_single)
+        self.assertIn("4410 MHz", html_single)
+        self.assertIn("NVIDIA GPU Telemetry", html_single)
+        self.assertIn("Fan: <code>45%</code>", html_single)
+        self.assertIn("HWiNFO64", html_single)
         self.assertNotIn("<script>alert(1)</script>", html_single, "HTML report must escape untrusted strings")
         self.assertNotIn("<script>bad()</script>", html_single, "HTML report must escape trap strings")
 

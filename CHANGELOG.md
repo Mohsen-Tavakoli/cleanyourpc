@@ -2,6 +2,15 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.7.1] — 2026-12-04
+
+### Added
+- **Expanded Offline CPU & NVIDIA GPU Thermal/Fan Telemetry (`tools/audit.ps1`, `tools/lib/audit-checks.ps1`, `tools/cyp_core/report.py`):**
+  - Added **`cpu_telemetry`** to `audit.ps1` snapshots (`Get-CpuLiveTelemetry`): reports live CPU load %, base vs. estimated boost clock MHz (via `Win32_PerfFormattedData_Counters_ProcessorInformation`), and best-effort ACPI thermal zone temperature (`MSAcpi_ThermalZoneTemperature`) using stock Windows CIM/WMI only.
+  - Expanded **`nvidia_smi`** telemetry (`Get-NvidiaGpuTelemetry` / `ConvertFrom-NvidiaSmiLine`) to capture **GPU fan speed %** (`fan.speed`), **GPU utilization %** (`utilization.gpu`), and **P-state** (`pstate`, e.g., `P0` vs. `P8`), gracefully normalizing laptop `[N/A]` / `[Not Supported]` fields to `null`.
+  - Added read-only thermal/fan traps (`Get-NvidiaGpuTraps`) for active GPU thermal throttling, elevated GPU temperature (`>= 83 °C`), or high GPU fan speed (`>= 80%`) at low GPU load (`<= 15%`).
+  - Surfaced live CPU and NVIDIA GPU telemetry inside the offline HTML Health Scorecard (`tools/cyp_core/report.py`) with a clear note that per-core CPU temps, CPU package wattage (RAPL), and motherboard fan RPMs require a hardware sensor tool like HWiNFO64.
+
 ## [0.7.0] — 2026-12-04
 
 ### Added
