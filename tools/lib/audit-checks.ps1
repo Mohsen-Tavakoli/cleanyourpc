@@ -524,3 +524,167 @@ function Get-SecurityHygieneCheck {
         traps              = @($traps)
     }
 }
+
+function Get-CpuLiveTelemetry {
+    <#
+    .SYNOPSIS
+        Read-only live CPU load, clock speed, and best-effort ACPI thermal zone telemetry.
+    .DESCRIPTION
+        Uses stock Windows CIM/WMI only (zero kernel drivers). Honestly reports $null for
+        unavailable sensors; per-core CPU temps, package wattage (RAPL), and motherboard
+        fan RPMs require a sensor utility such as HWiNFO64.
+    #>
+    param($CpuObj = $null)
+
+    $cpuName = if ($CpuObj -and $CpuObj.Name) { $CpuObj.Name.Trim() } else { '' }
+    $cores   = if ($CpuObj -and $null -ne $CpuObj.NumberOfCores) { [int]$CpuObj.NumberOfCores } else { $null }
+    $logical = if ($CpuObj -and $null -ne $CpuObj.NumberOfLogicalProcessors) { [int]$CpuObj.NumberOfLogicalProcessors } else { $null }
+    $baseMhz = if ($CpuObj -and $null -ne $CpuObj.MaxClockSpeed -and [int]$CpuObj.MaxClockSpeed -gt 0) { [int]$CpuObj.MaxClockSpeed } else { $null }
+    $curMhz  = if ($CpuObj -and $null -ne $CpuObj.CurrentClockSpeed -and [int]$CpuObj.CurrentClockSpeed -gt 0) { [int]$CpuObj.CurrentClockSpeed } else { $null }
+    $loadPct = if ($CpuObj -and $null -ne $CpuObj.LoadPercentage) { [int]$CpuObj.LoadPercentage } else { $null }
+
+    $perfPct = $null
+    $estMhz  = $curMhz
+    try {
+        $perf = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction Stop | Select-Object -First 1
+        if ($perf) {
+            if ($null -ne $perf.PercentProcessorPerformance -and [double]$perf.PercentProcessorPerformance -gt 0) {
+                $perfPct = [math]::Round([double]$perf.PercentProcessorPerformance, 1)
+                if ($baseMhz) {
+                    $estMhz = [int][math]::Round($baseMhz * ($perfPct / 100.0))
+                }
+            }
+            if ($null -eq $loadPct -and $null -ne $perf.PercentProcessorUtility) {
+                $loadPct = [int][math]::Min(100, [math]::Round([double]$perf.PercentProcessorUtility))
+            }
+        }
+    } catch {}
+
+    # Best-effort ACPI thermal zone reading (often requires Admin; many desktops omit CPU die temp from ACPI)
+    $acpiTempC = $null
+    try {
+        $zones = @(Get-CimInstance -Namespace root\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop)
+        $validTemps = @()
+        foreach ($z in $zones) {
+            if ($null -ne $z.CurrentTemperature -and [double]$z.CurrentTemperature -gt 0) {
+                $c = [math]::Round(([double]$z.CurrentTemperature / 10.0) - 273.15, 1)
+                if ($c -ge 5.0 -and $c -le 125.0) {
+                    $validTemps += $c
+                }
+            }
+        }
+        if ($validTemps.Count -gt 0) {
+            $acpiTempC = ($validTemps | Measure-Object -Maximum).Maximum
+        }
+    } catch {}
+
+    return [ordered]@{
+        name               = $cpuName
+        cores              = $cores
+        logical_processors = $logical
+        load_pct           = $loadPct
+        base_clock_mhz     = $baseMhz
+        current_clock_mhz  = $curMhz
+        est_clock_mhz      = $estMhz
+        perf_pct           = $perfPct
+        acpi_temp_c        = $acpiTempC
+    }
+}
+
+function ConvertFrom-NvidiaSmiLine {
+    <#
+    .SYNOPSIS
+        Parses a 7- or 8-column nvidia-smi CSV line (name, temp, fan, power draw, power limit, util, pstate[, sw thermal throttle]).
+    #>
+    param([string]$CsvLine)
+
+    if ([string]::IsNullOrWhiteSpace($CsvLine)) { return $null }
+    $parts = @($CsvLine -split ',\s*')
+    if ($parts.Count -lt 7) { return $null }
+
+    function Convert-NvField {
+        param([string]$Raw)
+        if ($null -eq $Raw) { return $null }
+        $t = $Raw.Trim()
+        if (-not $t -or $t -match '^\[?(N/A|Not Supported|Unknown Error|Insufficient Permissions)\]?$') { return $null }
+        return $t
+    }
+
+    $gpuName = Convert-NvField -Raw $parts[0]
+    if (-not $gpuName) { return $null }
+
+    return [ordered]@{
+        name            = $gpuName
+        temp_c          = (Convert-NvField -Raw $parts[1])
+        fan_speed_pct   = (Convert-NvField -Raw $parts[2])
+        power_draw_w    = (Convert-NvField -Raw $parts[3])
+        power_limit_w   = (Convert-NvField -Raw $parts[4])
+        utilization_pct = (Convert-NvField -Raw $parts[5])
+        pstate          = (Convert-NvField -Raw $parts[6])
+        thermal_throttl = $(if ($parts.Count -ge 8) { Convert-NvField -Raw $parts[7] } else { $null })
+    }
+}
+
+function Get-NvidiaGpuTelemetry {
+    $nvSmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+    if (-not $nvSmi) { return $null }
+
+    # Prefer modern R535+ clocks_event_reasons, fall back to legacy clocks_throttle_reasons, then 7-column query
+    $queries = @(
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate,clocks_event_reasons.sw_thermal_slowdown',
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate,clocks_throttle_reasons.sw_thermal_slowdown',
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate'
+    )
+    foreach ($q in $queries) {
+        try {
+            $rawLines = @(& $nvSmi.Source "--query-gpu=$q" --format=csv,noheader,nounits 2>$null)
+            if ($LASTEXITCODE -ne 0) { continue }
+            $nvLine = $rawLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+            if ($nvLine) {
+                $parsed = ConvertFrom-NvidiaSmiLine -CsvLine $nvLine
+                if ($parsed) { return $parsed }
+            }
+        } catch {}
+    }
+    return $null
+}
+
+function Get-NvidiaGpuTraps {
+    param($NvidiaTelemetry)
+    $traps = @()
+    if (-not $NvidiaTelemetry) { return @($traps) }
+
+    function Convert-InvariantDouble {
+        param($Val)
+        if ($null -eq $Val) { return $null }
+        $parsed = 0.0
+        if ([double]::TryParse("$Val".Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+            return $parsed
+        }
+        return $null
+    }
+
+    $gName   = if ($NvidiaTelemetry.name) { $NvidiaTelemetry.name } else { 'NVIDIA GPU' }
+    $tempNum = Convert-InvariantDouble -Val $NvidiaTelemetry.temp_c
+    $fanNum  = Convert-InvariantDouble -Val $NvidiaTelemetry.fan_speed_pct
+    $utilNum = Convert-InvariantDouble -Val $NvidiaTelemetry.utilization_pct
+
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $tempTxt = if ($null -ne $tempNum) { $tempNum.ToString($inv) } else { $null }
+    $fanTxt  = if ($null -ne $fanNum)  { $fanNum.ToString($inv) }  else { $null }
+    $utilTxt = if ($null -ne $utilNum) { $utilNum.ToString($inv) } else { $null }
+
+    if ($NvidiaTelemetry.thermal_throttl -and "$($NvidiaTelemetry.thermal_throttl)".Trim() -eq 'Active') {
+        $tLbl = if ($null -ne $tempTxt) { " at $tempTxt C" } else { '' }
+        $traps += ("NVIDIA GPU thermal throttling is ACTIVE ({0}{1}). Check airflow, dust buildup, fan curve, or dried thermal paste." -f $gName, $tLbl)
+    } elseif ($null -ne $tempNum -and $tempNum -ge 83) {
+        $traps += ("NVIDIA GPU temperature is elevated ({0} at {1} C). Check airflow, dust, or thermal paste (use HWiNFO64 to log temps & fan RPM)." -f $gName, $tempTxt)
+    }
+
+    if ($null -ne $fanNum -and $fanNum -ge 80 -and $null -ne $utilNum -and $utilNum -le 15) {
+        $tLbl = if ($null -ne $tempTxt) { ", $tempTxt C" } else { '' }
+        $traps += ("NVIDIA GPU fan is running high ({0}%) despite low GPU load ({1}%{2}). Check fan curve, dust buildup, or dried thermal paste." -f $fanTxt, $utilTxt, $tLbl)
+    }
+
+    return @($traps)
+}

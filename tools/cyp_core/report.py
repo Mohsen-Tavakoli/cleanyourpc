@@ -128,6 +128,8 @@ def render_html_report(
     storage = active.get("storage_health") or {}
     battery = active.get("battery_health") or {}
     gpu_codec = active.get("gpu_codec_advisory") or {}
+    cpu_tel = active.get("cpu_telemetry") or {}
+    nv_smi = active.get("nvidia_smi") or {}
     drivers = active.get("drivers") or []
     pnp_errors = active.get("pnp_errors") or []
     usb_wifi = active.get("usb_wifi_health") or {}
@@ -224,6 +226,82 @@ def render_html_report(
         codec_html = f"<div class='callout warn'><strong>Video Decode Advisory (AV1):</strong> {_esc(gpu_codec['recommendation'])}</div>"
     elif gpu_codec.get("av1_hw_decode") is True:
         codec_html = "<p><strong>Video Decode:</strong> <span class='pill ok'>AV1 &amp; VP9 Hardware Decode Supported</span></p>"
+
+    # Live CPU & NVIDIA GPU Telemetry
+    telemetry_lines: list[str] = []
+    if isinstance(cpu_tel, dict) and any(
+        cpu_tel.get(k) is not None for k in ("load_pct", "est_clock_mhz", "acpi_temp_c")
+    ):
+        c_parts: list[str] = []
+        if cpu_tel.get("name"):
+            c_parts.append(_esc(cpu_tel["name"]))
+        if cpu_tel.get("load_pct") is not None:
+            c_parts.append(f"Load: <code>{_esc(cpu_tel['load_pct'])}%</code>")
+        if cpu_tel.get("est_clock_mhz") is not None:
+            base_mhz = cpu_tel.get("base_clock_mhz")
+            if base_mhz is not None and base_mhz != cpu_tel.get("est_clock_mhz"):
+                c_parts.append(f"Clock: <code>{_esc(cpu_tel['est_clock_mhz'])} MHz</code> (Base {_esc(base_mhz)} MHz)")
+            else:
+                c_parts.append(f"Clock: <code>{_esc(cpu_tel['est_clock_mhz'])} MHz</code>")
+        if cpu_tel.get("acpi_temp_c") is not None:
+            c_parts.append(f"ACPI Thermal: <code>{_esc(cpu_tel['acpi_temp_c'])} °C</code>")
+        telemetry_lines.append(f"<p><strong>Live CPU Telemetry:</strong> {' · '.join(c_parts)}</p>")
+
+    def _clean_nv(val: Any) -> str | None:
+        if val is None:
+            return None
+        s = str(val).strip()
+        if not s or s.upper() in (
+            "N/A",
+            "[N/A]",
+            "NOT SUPPORTED",
+            "[NOT SUPPORTED]",
+            "UNKNOWN ERROR",
+            "[UNKNOWN ERROR]",
+            "INSUFFICIENT PERMISSIONS",
+            "[INSUFFICIENT PERMISSIONS]",
+        ):
+            return None
+        return s
+
+    if isinstance(nv_smi, dict):
+        nv_name = _clean_nv(nv_smi.get("name"))
+        if nv_name:
+            nv_parts: list[str] = [_esc(nv_name)]
+            nv_temp = _clean_nv(nv_smi.get("temp_c"))
+            nv_fan = _clean_nv(nv_smi.get("fan_speed_pct"))
+            nv_util = _clean_nv(nv_smi.get("utilization_pct"))
+            nv_pstate = _clean_nv(nv_smi.get("pstate"))
+            nv_pwr = _clean_nv(nv_smi.get("power_draw_w"))
+            nv_lim = _clean_nv(nv_smi.get("power_limit_w"))
+            nv_th = _clean_nv(nv_smi.get("thermal_throttl"))
+
+            if nv_temp is not None:
+                nv_parts.append(f"Temp: <code>{_esc(nv_temp)} °C</code>")
+            if nv_fan is not None:
+                nv_parts.append(f"Fan: <code>{_esc(nv_fan)}%</code>")
+            if nv_util is not None:
+                ps_txt = f" ({_esc(nv_pstate)})" if nv_pstate else ""
+                nv_parts.append(f"Util: <code>{_esc(nv_util)}%</code>{ps_txt}")
+            elif nv_pstate:
+                nv_parts.append(f"State: <code>{_esc(nv_pstate)}</code>")
+            if nv_pwr is not None:
+                if nv_lim is not None:
+                    nv_parts.append(f"Power: <code>{_esc(nv_pwr)}W / {_esc(nv_lim)}W</code>")
+                else:
+                    nv_parts.append(f"Power: <code>{_esc(nv_pwr)}W</code>")
+            if nv_th is not None:
+                th_low = nv_th.lower()
+                th_cls = "bad" if th_low == "active" else ("ok" if th_low == "not active" else "info")
+                nv_parts.append(f"Thermal Throttle: <span class='pill {th_cls}'>{_esc(nv_th)}</span>")
+            telemetry_lines.append(f"<p><strong>NVIDIA GPU Telemetry:</strong> {' · '.join(nv_parts)}</p>")
+
+    telemetry_html = ""
+    if telemetry_lines:
+        telemetry_html = (
+            "".join(telemetry_lines)
+            + "<p class='muted'>Note: Stock Windows does not expose per-core CPU temps, CPU package wattage (RAPL), or motherboard fan RPMs — use HWiNFO64 (Sensors-only) for deep thermal/wattage logging.</p>"
+        )
 
     # Drivers Table
     drv_rows = []
@@ -380,7 +458,8 @@ def render_html_report(
   </section>
 
   <section class="card">
-    <h2>Hardware Wear &amp; Video Decode Health</h2>
+    <h2>Hardware Wear, Thermal Telemetry &amp; Video Decode Health</h2>
+    {telemetry_html}
     {disks_table}
     {bat_html}
     {codec_html}
