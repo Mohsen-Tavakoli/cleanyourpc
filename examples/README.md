@@ -6,6 +6,7 @@ Every folder here is a real Windows 10 or Windows 11 PC tested with CleanYourPC.
 |---|---|---|---|
 | **HP** | [OMEN 15 (`15-en0010ca`)](hp-omen-15-en0010ca/README.md) | Windows 11 Home | +5.7 GB idle RAM freed, -28 services, OEM AC ASPM/Min CPU traps fixed |
 | **MSI** | [Z270 Gaming Aegis X3 (`MS-B909`)](msi-aegis-x3-win10/README.md) | Windows 10 Enterprise | +2.37 GB idle RAM freed, +9.16 GB C: freed, -16 apps, 35/35 applied (0 failed) |
+| **Microsoft** | [Surface Laptop 3 (Modern Standby S0ix)](microsoft-surface-laptop-3/README.md) | Windows 11 Home | +1.78 GB idle RAM freed (1.80 -> 3.58 GB), +30.9 GB C: freed, -35 apps, Surface/Hello/BitLocker intact |
 | **Dell / Lenovo / ASUS / Acer / Custom** | *Your PC here!* | Win 10 / 11 | Copy [`_template/`](_template/README.md) to contribute your tested PC |
 
 ## Adding a New Machine (Takes ~2 Minutes)

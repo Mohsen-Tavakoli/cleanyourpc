@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import VERSION
+
+_USER_SVC_SUFFIX_RE = re.compile(r"_[0-9a-fA-F]{4,}$")
+
+
+def normalize_service_name(name: str) -> str:
+    """Normalize per-user Windows service session suffixes (e.g. AarSvc_41c40 -> AarSvc_<session>)."""
+    return _USER_SVC_SUFFIX_RE.sub("_<session>", name)
 
 
 def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
@@ -45,8 +53,16 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
     a_appx = set(str(x) for x in (after.get("appx") or []) if x)
     removed_appx = sorted(b_appx - a_appx)
 
-    b_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (before.get("services") or []) if s and s.get("name")}
-    a_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (after.get("services") or []) if s and s.get("name")}
+    b_svcs = {
+        normalize_service_name(str(s["name"])): str(s.get("start_mode", "")).lower()
+        for s in (before.get("services") or [])
+        if s and s.get("name")
+    }
+    a_svcs = {
+        normalize_service_name(str(s["name"])): str(s.get("start_mode", "")).lower()
+        for s in (after.get("services") or [])
+        if s and s.get("name")
+    }
     disabled_services = sorted(
         name for name, prev_mode in b_svcs.items()
         if prev_mode != "disabled" and a_svcs.get(name) == "disabled"
@@ -72,6 +88,7 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
     resolved_traps = sorted(b_traps - a_traps)
 
     return {
+        "degraded_warning": bool(before.get("degraded") or after.get("degraded")),
         "before_metrics": bm,
         "after_metrics": am,
         "deltas": {
@@ -103,9 +120,20 @@ def render_compare_markdown(diff: dict[str, Any]) -> str:
     lines = [
         "## Measured Before vs. After",
         "",
-        "| Metric | Before | After | Delta |",
-        "|---|---:|---:|---|",
     ]
+    if diff.get("degraded_warning"):
+        lines.extend(
+            [
+                "> **Warning:** One or both snapshots were marked `degraded` (CIM/WMI unavailable). Re-capture in an Administrator PowerShell for reliable deltas.",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "| Metric | Before | After | Delta |",
+            "|---|---:|---:|---|",
+        ]
+    )
     if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
         lines.append(
             f"| **Idle Free RAM** | `{bm['ram_free_gb']} GB` | `{am['ram_free_gb']} GB` | **{format_delta(d['ram_free_gb'], ' GB')}** |"
@@ -133,6 +161,8 @@ def render_compare_text(diff: dict[str, Any], version: str = VERSION) -> str:
         f"CleanYourPC v{version} — Before vs. After Snapshot Comparison",
         "=" * 72,
     ]
+    if diff.get("degraded_warning"):
+        lines.append("  [WARN] One or both snapshots were marked degraded (CIM/WMI blocked). Re-capture in Admin PowerShell.")
     if bm["ram_free_gb"] is not None and am["ram_free_gb"] is not None:
         lines.append(
             f"  Idle Free RAM     : {bm['ram_free_gb']} GB -> {am['ram_free_gb']} GB ({format_delta(d['ram_free_gb'], ' GB')})"

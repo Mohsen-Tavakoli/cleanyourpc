@@ -192,7 +192,16 @@ foreach ($dir in $targetDirs) {
                             Write-RestoreLog ("  [REG] Cleared added (Default) value on {0}" -f $r.Path) 'Green'
                         }
                     } else {
+                        $keyExistedBefore = if ($r.PSObject.Properties['KeyExisted']) { [bool]$r.KeyExisted } else { $true }
                         Remove-ItemProperty -Path $r.Path -Name $r.Name -ErrorAction Stop
+                        if (-not $keyExistedBefore) {
+                            $kObj = Get-Item -Path $r.Path -ErrorAction SilentlyContinue
+                            if ($kObj -and $kObj.SubKeyCount -eq 0 -and $kObj.ValueCount -eq 0) {
+                                Remove-Item -Path $r.Path -Force -ErrorAction SilentlyContinue
+                                Write-RestoreLog ("  [REG] Removed added value and empty key {0}\{1}" -f $r.Path, $r.Name) 'Green'
+                                continue
+                            }
+                        }
                         Write-RestoreLog ("  [REG] Removed added value {0}\{1}" -f $r.Path, $r.Name) 'Green'
                     }
                 }

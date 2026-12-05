@@ -13,16 +13,18 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
 > **Windows Shell Note:** Always invoke PowerShell scripts with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...` so fresh Windows PCs with default `Restricted` ExecutionPolicy work on the first try. **Zero Python is required on Windows** (avoid calling `python3` on stock Windows, where it opens the Microsoft Store stub) — both `audit.ps1` and `cleanyourpc.ps1` emit structured JSON natively via `-Json`.
 
 ### 1. Single-Pass Read-Only Audit & Discovery (No Redundant Re-Scans!)
-- **Step 1a — Capture one read-only snapshot** (prints a concise ~60-line summary while saving the complete sanitized JSON to disk — hardware, Modern Standby S0ix status, SSD SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, driver age, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomalies, and performance traps; add `-Json` only if you want the full JSON streamed to stdout):
+- **Step 1a — Capture one read-only snapshot (prefer Administrator from the start)** (prints a concise summary while saving the complete sanitized JSON to disk — hardware, Modern Standby S0ix status, live CPU & NVIDIA GPU fan/util/P-state telemetry, SSD SMART & laptop battery wear with `powercfg /batteryreport` fallback, offline GPU AV1 hardware-decode advisory, grouped driver health with OEM guidance, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomalies, and performance traps; add `-Json` only if you want the full JSON streamed to stdout):
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json
   ```
-  *(Note: if `storage_health.requires_admin` or `battery_health.requires_admin` is `true` on a non-Admin run, tell the user SMART wear % / battery mWh requires running elevated rather than reporting those sensors as absent.)*
+  - **Sandbox / Non-Admin Rule:** AI agent sandboxes cannot elevate and often block Windows CIM/WMI (`degraded: true` in the snapshot). If `degraded` is `true` or `is_admin` is `false`, treat it as preview-only, hand the user the single Admin command above (never report "offline" or "no Wi-Fi" from a sandboxed run), and re-read the Admin `snapshots\before.json`.
+  - If `storage_health.requires_admin` or `battery_health.requires_admin` is `true`, report that elevation is required rather than reporting sensors as absent.
 - **Step 1b — Match against `catalog/` & `tweaks.json` by reusing that snapshot** (instant, zero OS re-scan, machine-readable JSON):
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json
   ```
   Each returned item already includes its exact `plan_line` (e.g., `appx:Microsoft.BingNews`, `service:MapsBroker`, `tweak:disable-bing-start-search`).
+  - **Quick Hardware Pre-Check:** Before listing large optional groups, ask the user in one line if they use **Pen/Touch**, **Widgets**, **OneDrive**, or **Xbox Game Pass** — saves unnecessary review noise.
 - **When you have internet access (Online Agentic Superpowers):**
   - Research any **uncataloged** OEM apps, services, or startup entries surfaced by `-IncludeUnknown` so you can tell me with confidence whether each one is bloat or load-bearing hardware software.
   - Check whether my motherboard/laptop **BIOS** or **AMD/Intel/NVIDIA drivers** are severely outdated (e.g., 2+ years behind) and share official vendor links only.
@@ -33,7 +35,7 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   - Core Windows OS, Microsoft Store, codecs, Windows Terminal, Calculator, Notepad, Snipping Tool, Photos, Paint.
   - Windows Defender or any third-party antivirus (`Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`).
   - Controller drivers: `GameInputRedistService`, `GameInputSvc`, and `XboxService` (Microsoft GameInput support — NOT Xbox app bloat!).
-  - Multi-vendor hardware/fan/thermal/audio/Fn bridges (`AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSystemEventUtility`, `SurfaceService`, `ipfsvc`, `dptftcs`, `RtkAudioUniversalService`, `DolbyDAXAPI`, `DtsApo4Service`, `NVDisplay.ContainerLocalSystem`, `AMD External Events Utility`).
+  - Multi-vendor hardware/fan/thermal/audio/Fn/biometric bridges (`AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSystemEventUtility`, `SurfaceService`, `ipfsvc`, `dptftcs`, `esifsvc`, `IntelAudioService`, `WbioSrvc`, `BDESVC`, `PenService*`, `RtkAudioUniversalService`, `DolbyDAXAPI`, `DtsApo4Service`, `NVDisplay.ContainerLocalSystem`, `AMD External Events Utility`).
   - User data folders (never delete `C:\Users\<user>\OneDrive` files) or Windows Hibernation.
 - **Read-Only Security Hygiene:** If `security_hygiene.alert_count > 0`, report findings clearly to the user — never auto-kill processes and remind the user it does not replace dedicated antivirus.
 
@@ -58,9 +60,14 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   # Preview first (zero changes):
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -DryRun
 
-  # Apply (if Administrator privileges are needed for Services, System Tasks, or HKLM/Power tweaks, give me this single command for an Admin Terminal):
+  # Apply (if Administrator privileges are needed for Services, System Tasks, or HKLM/Power tweaks, hand the user either this Admin command or tools\run-plan.bat):
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+  # Or one-click self-elevating launcher:
+  .\tools\run-plan.bat .\my-pc.plan.txt
   ```
+- **Post-Run Verification & Reboot-Resume Checkpoint:**
+  - Compare every active line in `my-pc.plan.txt` against the run log's per-line `[OK]` / `[SKIP]` / `[WARN]` / `[BLOCKED]` outcomes and `Planned | Applied | Compliant | NotFound | Blocked | Failed` summary — report any unexpected skip or failure clearly.
+  - Before rebooting, write a short sanitized checkpoint to `logs\session-YYYY-MM-DD.md` (git-ignored) listing what was applied, the backup folder path, and the next post-reboot audit/compare commands so a resumed session picks up cleanly.
 
 ### 4. Optional Power, Storage, USB/Wi-Fi/DoH, Integrity & Driver Tuning (Ask First)
 - **CPU Boost Mode:** `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpu-boost.ps1 -Mode Status` (offer `EfficientAggressive` or `Disabled` for cooler/quieter laptop fans).
@@ -71,16 +78,20 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
 - **GPU Undervolting:** Never auto-edit MSI Afterburner configs. Follow `docs/GPU-UNDERVOLT.md` and use read-only `nvidia-smi`.
 
 ### 5. Verify & Optional Offline HTML Scorecard / Community Profile
-- After rebooting, capture an after snapshot:
+- **Reboot first** for accurate idle RAM and running-service numbers (Store app counts update immediately, while RAM/services settle only after a clean reboot), then capture an Admin after snapshot:
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\after.json
   ```
-- If Python 3 is installed, generate a Before vs. After Markdown summary and offline HTML scorecard:
+- **Zero-Python Windows Comparison** (works on every stock Windows 10/11 PC):
   ```powershell
-  python .\tools\cleanyourpc.py compare .\snapshots\before.json .\snapshots\after.json --markdown
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\compare.ps1 -Before .\snapshots\before.json -After .\snapshots\after.json
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\compare.ps1 -Before .\snapshots\before.json -After .\snapshots\after.json -Markdown
+  ```
+- **Optional Python HTML Scorecard & Validation** *(if Python 3 is not installed — or only the WindowsApps Store stub exists — skip Python commands on Windows and say so; never install Python just to validate)*:
+  ```powershell
   python .\tools\cleanyourpc.py report .\snapshots\before.json .\snapshots\after.json --out .\snapshots\scorecard.html
   ```
-- If I want to contribute this tested PC to `examples/`, copy `examples/_template/` into `examples/<brand-model>/`, strip **all** personal data (usernames, SIDs, local paths, LAN IPs, MAC addresses, serial numbers), and verify everything passes:
+- If I want to contribute this tested PC to `examples/`, copy `examples/_template/` into `examples/<brand-model>/`, strip **all** personal data (usernames, SIDs, local paths, LAN IPs, MAC addresses, serial numbers), and verify everything passes when Python 3 is available:
   ```powershell
   python .\tools\cleanyourpc.py validate
   python -m unittest discover -s .\tests -v

@@ -35,6 +35,10 @@
     Run an optional live IPv4/IPv6 latency benchmark across Cloudflare, Google, and Quad9 (gracefully skipped offline).
 .PARAMETER EnableDoH
     Enable native Windows 11 DNS-over-HTTPS (AutoUpgrade) for the selected DNS servers (backed up & reversible).
+.PARAMETER IncludeUsbOnModernStandby
+    Opt-in override to include USB Root Hub / Host Controller power-off tweaks on Modern Standby (S0ix) laptops.
+.PARAMETER ForceWifiBandTuning
+    Opt-in override to apply Preferred Band and Roaming Aggressiveness tweaks even on a strong, drop-free 5/6 GHz Wi-Fi link.
 #>
 param(
     [switch]$DryRun,
@@ -46,17 +50,29 @@ param(
     [ValidateSet('Keep', 'AutoBest', 'CloudflareGoogle', 'GoogleCloudflare', 'Quad9', 'DHCP')]
     [string]$DnsMode = 'Keep',
     [switch]$BenchmarkDns,
-    [switch]$EnableDoH
+    [switch]$EnableDoH,
+    [switch]$IncludeUsbOnModernStandby,
+    [switch]$ForceWifiBandTuning
 )
 
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
+. (Join-Path $PSScriptRoot 'lib\audit-checks.ps1')
 
 $RepoRoot           = Get-CleanYourPCRepoRoot
 $CleanYourPCVersion = Get-CleanYourPCVersion
 $isAdmin            = Test-IsAdministrator
-$osObj              = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-$osBuild            = if ($osObj) { [int]$osObj.BuildNumber } else { 0 }
+$osObj              = $null
+try {
+    $osObj = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+} catch {
+    Write-Host ("  [ERROR] Core Windows CIM/WMI access unavailable ({0})." -f $_.Exception.Message) -ForegroundColor Red
+    Write-Host "          Run tools\usb-wifi-tune.ps1 in a normal or Administrator PowerShell (outside restricted sandboxes)." -ForegroundColor Yellow
+    exit 1
+}
+$osBuild       = if ($osObj) { [int]$osObj.BuildNumber } else { 0 }
+$powerPlatform = Get-ModernStandbyInfo
+$isModernStdby = [bool]$powerPlatform.modern_standby
 
 $script:DohTemplateMap = @{
     '1.1.1.1'              = 'https://cloudflare-dns.com/dns-query'
@@ -80,9 +96,9 @@ function Invoke-DnsLatencyBenchmark {
     try { $null = Resolve-DnsName -Name 'example.com' -Server '1.1.1.1' -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction SilentlyContinue } catch {}
 
     $providers = @(
-        @{ Name = 'CloudflareGoogle'; Label = 'Cloudflare (1.1.1.1)'; V4 = '1.1.1.1'; V6 = '2606:4700:4700::1111' },
-        @{ Name = 'GoogleCloudflare'; Label = 'Google     (8.8.8.8)'; V4 = '8.8.8.8'; V6 = '2001:4860:4860::8888' },
-        @{ Name = 'Quad9';            Label = 'Quad9      (9.9.9.9)'; V4 = '9.9.9.9'; V6 = '2620:fe::fe' }
+        @{ Name = 'CloudflareGoogle'; Provider = 'Cloudflare'; PairDesc = '1.1.1.1 + 8.8.8.8'; Label = 'Cloudflare (1.1.1.1)'; V4 = '1.1.1.1'; V6 = '2606:4700:4700::1111' },
+        @{ Name = 'GoogleCloudflare'; Provider = 'Google';     PairDesc = '8.8.8.8 + 1.1.1.1'; Label = 'Google     (8.8.8.8)'; V4 = '8.8.8.8'; V6 = '2001:4860:4860::8888' },
+        @{ Name = 'Quad9';            Provider = 'Quad9';      PairDesc = '9.9.9.9 + 149.112.112.112'; Label = 'Quad9      (9.9.9.9)'; V4 = '9.9.9.9'; V6 = '2620:fe::fe' }
     )
     $results = @()
     foreach ($p in $providers) {
@@ -114,11 +130,11 @@ function Invoke-DnsLatencyBenchmark {
         $v4Txt = if ($null -ne $medV4) { "${medV4} ms" } else { 'offline/timeout' }
         $v6Txt = if ($null -ne $v6Ms) { "${v6Ms} ms" } else { 'n/a' }
         Write-Host ("    {0}  |  IPv4 median: {1,-15}  |  IPv6: {2}" -f $p.Label, $v4Txt, $v6Txt) -ForegroundColor Gray
-        $results += [PSCustomObject]@{ Name = $p.Name; AvgV4 = $medV4; V6Ms = $v6Ms }
+        $results += [PSCustomObject]@{ Name = $p.Name; Provider = $p.Provider; PairDesc = $p.PairDesc; AvgV4 = $medV4; V6Ms = $v6Ms }
     }
     $valid = @($results | Where-Object { $null -ne $_.AvgV4 } | Sort-Object AvgV4)
     if ($valid.Count -gt 0) {
-        Write-Host ("    Fastest detected: {0} ({1} ms)" -f $valid[0].Name, $valid[0].AvgV4) -ForegroundColor Green
+        Write-Host ("    Fastest detected: {0} ({1} ms) -> preset '{2}' ({3})" -f $valid[0].Provider, $valid[0].AvgV4, $valid[0].Name, $valid[0].PairDesc) -ForegroundColor Green
         return $valid[0].Name
     }
     Write-Host "    [INFO] No live DNS responses (PC appears offline). Defaulting to CloudflareGoogle." -ForegroundColor DarkGray
@@ -218,9 +234,12 @@ if ($wifi) {
     Write-Host "  Wi-Fi Adapter : None detected (Wi-Fi & DNS steps will be skipped)." -ForegroundColor DarkGray
 }
 
-# --- 2. Plan MSPower_DeviceEnable changes ---
+# --- 2. Plan MSPower_DeviceEnable changes (Modern Standby S0ix aware) ---
 $plannedPowerDevs = @()
-if (-not $SkipUsbPower) {
+if (-not $SkipUsbPower -and $isModernStdby -and -not $IncludeUsbOnModernStandby) {
+    Write-Host "  [INFO] Modern Standby (S0ix) detected: skipping USB hub power-off tweaks to protect sleep battery life." -ForegroundColor DarkGray
+    Write-Host "         (Pass -IncludeUsbOnModernStandby only if you experience active USB dock/peripheral dropouts.)" -ForegroundColor DarkGray
+} elseif (-not $SkipUsbPower) {
     try {
         $targetSet = @{}
         $usbDevs = @(Get-PnpDevice -Class USB -PresentOnly -ErrorAction SilentlyContinue)
@@ -282,12 +301,31 @@ if (-not $SkipNdisFilters) {
 # --- 4. Plan Dynamic Wi-Fi Advanced Properties (validating ValidRegistryValues & ValidDisplayValues) ---
 $plannedWifiProps = @()
 if (-not $SkipWifiProps -and $wifi) {
+    $linkQual = Get-WifiLinkQuality -InterfaceName $wifi.Name
+    $wifi72h  = Get-WifiEventHealth72h
+    $strongCleanLink = (
+        $linkQual.connected -and
+        $linkQual.is_high_band -and
+        $null -ne $linkQual.signal_pct -and $linkQual.signal_pct -ge 80 -and
+        $wifi72h.firmware_crash_count -eq 0 -and
+        $wifi72h.wlan_4003_count -eq 0
+    )
+    $skipBandAndRoam = ($strongCleanLink -and -not $ForceWifiBandTuning)
+    if ($skipBandAndRoam) {
+        Write-Host ("  [INFO] Healthy {0} Wi-Fi link (Signal={1}%, 0 drops in 72h): skipping Preferred Band / Roaming overrides." -f $linkQual.band, $linkQual.signal_pct) -ForegroundColor DarkGray
+        Write-Host "         (Pass -ForceWifiBandTuning to override band preference and roaming aggressiveness.)" -ForegroundColor DarkGray
+    }
+
     $desiredMap = @(
         @{ Keyword = 'MIMOPowerSaveMode';        Target = '3'; DisplayLike = '*No SMPS*'; Label = 'MIMO Power Save Mode -> No SMPS' },
-        @{ Keyword = '*PacketCoalescing';        Target = '0'; DisplayLike = '*Disabled*'; Label = 'Packet Coalescing -> Disabled' },
-        @{ Keyword = 'RoamingPreferredBandType'; Target = '2'; DisplayLike = '*5GHz*';     Label = 'Preferred Band -> Prefer 5GHz' },
-        @{ Keyword = 'RoamAggressiveness';       Target = '0'; DisplayLike = '*Lowest*';   Label = 'Roaming Aggressiveness -> Lowest' }
+        @{ Keyword = '*PacketCoalescing';        Target = '0'; DisplayLike = '*Disabled*'; Label = 'Packet Coalescing -> Disabled' }
     )
+    if (-not $skipBandAndRoam) {
+        $desiredMap += @(
+            @{ Keyword = 'RoamingPreferredBandType'; Target = '2'; DisplayLike = '*5GHz*';   Label = 'Preferred Band -> Prefer 5GHz' },
+            @{ Keyword = 'RoamAggressiveness';       Target = '0'; DisplayLike = '*Lowest*'; Label = 'Roaming Aggressiveness -> Lowest' }
+        )
+    }
     try {
         $advProps = @(Get-NetAdapterAdvancedProperty -Name $wifi.Name -ErrorAction SilentlyContinue)
         foreach ($want in $desiredMap) {

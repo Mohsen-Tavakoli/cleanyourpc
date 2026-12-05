@@ -167,11 +167,38 @@ $matchResult = Find-ActionableItems `
     -ProfileTargets $profileTargets `
     -ProfilePath $ProfilePath
 
-$detected = @($matchResult.Items)
+$detected        = @($matchResult.Items)
+$profileOutcomes = @($matchResult.ProfileOutcomes)
+if ($ProfilePath) {
+    foreach ($pb in @($blockedTargets)) {
+        $profileOutcomes += [PSCustomObject]@{
+            PlanLine = ("{0}:{1}" -f $pb.Type, $pb.Target.ToLower())
+            Status   = 'blocked'
+            Reason   = $pb.Reason
+        }
+    }
+}
 foreach ($rb in @($matchResult.RuntimeBlocked)) {
     $blockedTargets += $rb
     if (-not $quietUi) {
         Write-Host ("  [BLOCKED] Refused protected target {0}:{1} ({2})" -f $rb.Type, $rb.Target, $rb.Reason) -ForegroundColor Red
+    }
+}
+
+$compliantOutcomes = @($profileOutcomes | Where-Object { $_.Status -eq 'already_compliant' })
+$skippedOutcomes   = @($profileOutcomes | Where-Object { $_.Status -eq 'skipped' })
+$notFoundOutcomes  = @($profileOutcomes | Where-Object { $_.Status -eq 'not_found' })
+$blockedOutcomes   = @($profileOutcomes | Where-Object { $_.Status -eq 'blocked' })
+
+if ($ProfilePath -and -not $quietUi) {
+    foreach ($co in $compliantOutcomes) {
+        Write-Host ("  [SKIP] {0} ({1})" -f $co.PlanLine, $co.Reason) -ForegroundColor DarkGray
+    }
+    foreach ($so in $skippedOutcomes) {
+        Write-Host ("  [SKIP] {0} ({1})" -f $so.PlanLine, $so.Reason) -ForegroundColor Yellow
+    }
+    foreach ($nf in $notFoundOutcomes) {
+        Write-Host ("  [WARN] {0} ({1})" -f $nf.PlanLine, $nf.Reason) -ForegroundColor Yellow
     }
 }
 
@@ -190,6 +217,21 @@ if ($Json) {
         blocked_targets       = @($blockedTargets | ForEach-Object {
             [ordered]@{ type = $_.Type; target = $_.Target; reason = $_.Reason }
         })
+        profile_summary       = $(if ($ProfilePath) {
+            [ordered]@{
+                planned           = $profileOutcomes.Count
+                pending           = $detected.Count
+                already_compliant = $compliantOutcomes.Count
+                skipped           = $skippedOutcomes.Count
+                not_found         = $notFoundOutcomes.Count
+                blocked           = $blockedOutcomes.Count
+            }
+        } else { $null })
+        profile_outcomes      = $(if ($ProfilePath) {
+            @($profileOutcomes | ForEach-Object {
+                [ordered]@{ plan_line = $_.PlanLine; status = $_.Status; reason = $_.Reason }
+            })
+        } else { @() })
         counts                = [ordered]@{
             total    = $detected.Count
             safe     = $safeCount
@@ -224,6 +266,12 @@ Write-Host ("  Safety guardrails active: {0} hard-protected OS/AV/hardware/contr
 
 if ($detected.Count -eq 0) {
     Write-Host ""
+    if ($ProfilePath) {
+        $plannedCnt = $profileOutcomes.Count
+        $sumMsg = "Profile Summary: Planned={0} | Pending=0 | Already Compliant={1} | Skipped={2} | Not Found={3} | Blocked={4}" -f $plannedCnt, $compliantOutcomes.Count, $skippedOutcomes.Count, $notFoundOutcomes.Count, $blockedOutcomes.Count
+        Write-Host $sumMsg -ForegroundColor Cyan
+        Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $sumMsg
+    }
     Write-Host "Your PC looks clean and tuned! No pending items found for tier '$Tier'." -ForegroundColor Green
     exit 0
 }
@@ -245,11 +293,13 @@ if ($NonInteractive) {
 # Selection: Interactive 1-by-1 Review OR Non-Interactive -ApplyProfile
 # ------------------------------------------------------------------------------
 $selected = @()
+$skippedAdminCount = 0
 
 if ($ApplyProfile) {
     foreach ($item in $detected) {
         if ($item.NeedsAdmin -and -not $isAdmin -and -not $DryRun) {
             Write-Host ("  [SKIP-ADMIN] {0}:{1} requires Administrator privileges." -f $item.Type, $item.Target) -ForegroundColor Yellow
+            $skippedAdminCount++
             continue
         }
         $selected += $item
@@ -338,6 +388,13 @@ Write-Host ("  Review Summary: {0} item(s) selected" -f $selected.Count) -Foregr
 Write-Host "========================================================================" -ForegroundColor Cyan
 
 if ($selected.Count -eq 0) {
+    if ($ProfilePath) {
+        $plannedCnt = $profileOutcomes.Count
+        $skipTot = $skippedOutcomes.Count + $skippedAdminCount
+        $sumMsg = "Profile Summary: Planned={0} | Selected=0 | Already Compliant={1} | Skipped={2} | Not Found={3} | Blocked={4}" -f $plannedCnt, $compliantOutcomes.Count, $skipTot, $notFoundOutcomes.Count, $blockedOutcomes.Count
+        Write-Host $sumMsg -ForegroundColor Cyan
+        Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $sumMsg
+    }
     Write-Host "No items selected. Nothing was modified." -ForegroundColor Green
     exit 0
 }
@@ -380,6 +437,12 @@ if ($DryRun) {
     }
 
     if (-not $proceedToApply) {
+        if ($ProfilePath) {
+            $plannedCnt = $profileOutcomes.Count
+            $drySum = "Profile Summary: Planned={0} | Pending={1} | Already Compliant={2} | Skipped={3} | Not Found={4} | Blocked={5}" -f $plannedCnt, $selected.Count, $compliantOutcomes.Count, ($skippedOutcomes.Count + $skippedAdminCount), $notFoundOutcomes.Count, $blockedOutcomes.Count
+            Write-Host $drySum -ForegroundColor Cyan
+            Write-CleanYourPCLog -Path $script:ActiveLogFile -Message $drySum
+        }
         Write-CleanYourPCLog -Path $script:ActiveLogFile -Message ("DRY-RUN complete. Selected={0} item(s). Zero changes made." -f $selected.Count)
         Write-Host ""
         Write-Host "[DRY-RUN] Preview complete. Zero changes were made to your PC." -ForegroundColor Green
@@ -410,4 +473,7 @@ $null = Invoke-CleanYourPCBackupAndApply `
     -ModeLabel $modeLabel `
     -LogFile $script:ActiveLogFile `
     -ApplyProfile:$ApplyProfile `
-    -CreateRestorePoint:$CreateRestorePoint
+    -CreateRestorePoint:$CreateRestorePoint `
+    -ProfileOutcomes $(if ($ProfilePath) { $profileOutcomes } else { $null }) `
+    -BlockedTargets $(if ($ProfilePath) { $blockedTargets } else { $null }) `
+    -SkippedAdminCount $skippedAdminCount

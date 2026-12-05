@@ -1,0 +1,37 @@
+# Microsoft Surface Laptop 3 — Windows 11 Home (Build 26300, Modern Standby S0ix)
+# Active lines = removed/disabled/applied on this verified Surface ultrabook.
+# Commented lines (# type:target # KEPT: reason) = intentionally kept.
+
+# --- Retired & Consumer Microsoft Store Apps (Appx) ---
+appx:Microsoft.M365Companions                   # Retired taskbar People/Files/Calendar mini-apps
+appx:Microsoft.OneConnect                       # Retired Mobile Plans (cellular/eSIM) app
+appx:Microsoft.Messaging                        # Legacy SMS/Skype Messaging app
+appx:Microsoft.MicrosoftOfficeHub               # Microsoft 365 upsell launcher
+appx:Microsoft.SurfaceHub                       # Optional Microsoft Surface companion app (reinstallable; SurfaceService kept)
+appx:Microsoft.Whiteboard                       # Unused Whiteboard Store app
+appx:Microsoft.ZuneMusic                        # Unused Media Player / Groove Music
+appx:Microsoft.ZuneVideo                        # Unused Movies & TV
+appx:MicrosoftTeams                             # Legacy Windows 11 consumer Teams Chat
+appx:MSTeams                                    # Unused unified Teams Store app
+
+# --- Safe Universal Privacy, Snappiness & Win11 24H2/25H2 Tweaks ---
+tweak:disable-bing-start-search                 # Local instant Start Menu search
+tweak:disable-start-ads                         # Disable Start/Lockscreen tips & suggestions
+tweak:disable-gamedvr                           # Disable background GameDVR capture
+tweak:disable-delivery-opt-p2p                  # Disable Windows Update P2P upload seeding
+tweak:minimize-telemetry-policy                 # Minimum Windows diagnostic telemetry
+tweak:disable-sticky-keys-popup                 # Stop accidental 5x Shift Sticky Keys popup
+tweak:disable-edge-background-boost             # Stop Edge Startup Boost & background prelaunch
+tweak:disable-windows-recall                    # Disable Win11 24H2+ Recall snapshots (Admin)
+tweak:snappy-ui                                 # Snappier desktop animations & transparency off
+
+# --- Intentionally Kept (Surface Hardware, Biometrics, Security, Modern Standby) ---
+# service:SurfaceService                        # KEPT: Microsoft Surface hardware integration service
+# service:esifsvc                               # KEPT: Intel Dynamic Tuning thermal/power service
+# service:IntelAudioService                     # KEPT: Intel audio hardware service
+# service:WbioSrvc                              # KEPT: Windows Hello facial/fingerprint sign-in
+# service:BDESVC                                # KEPT: BitLocker Drive Encryption service
+# service:PenService*                           # KEPT: Windows Pen & Ink hardware service
+# appx:Microsoft.SurfaceDiagnostics             # KEPT: Surface Diagnostic Toolkit
+# appx:Microsoft.WidgetsPlatformRuntime         # KEPT: OS component (disable Widgets in Settings instead)
+# tweak:disable-fast-startup                    # KEPT OFF: Modern Standby ultrabook default

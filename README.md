@@ -37,9 +37,9 @@ Windows 10 and 11 ship with preinstalled Store apps, background telemetry tasks 
 | **1. Audit** | Scans your live PC read-only (Appx apps, services, scheduled tasks, startup entries, OEM AC power settings, HDMI refresh caps, and classic Win32 trialware). |
 | **2. Review 1-by-1** | Shows every detected item in plain English (`Safe` first, then `Optional`). Press **`[I]`** on any item for an offline Info Card explaining what it is, whether it affects Wi-Fi/USB/apps, and how to undo it. |
 | **3. Back up** | Saves your exact pre-change services, scheduled tasks, startup keys, registry values, and AC power settings to `backups/backup-<timestamp>/` (plus an optional Windows System Restore Point). |
-| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `95` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
+| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `100` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
 
-**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 95 hard-blocked guardrails, and a 1-command restore if you change your mind.**
+**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 100 hard-blocked guardrails, and a 1-command restore if you change your mind.**
 
 ---
 
@@ -60,14 +60,15 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 - **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing** (with optional save-plan or direct apply handoff so you don't re-scan twice).
 - **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and `26` universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
-- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `95` protected rules).
-- **`[4]` Read-Only PC Audit & Health Report** — saves a sanitized offline snapshot (`schema_version: 4`): SSD/NVMe SMART & laptop battery wear, offline GPU AV1 hardware-decode advisory, Modern Standby (S0ix) detection, Driver Health table, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomaly check, USB/NDIS/low-disk traps, Hz mismatch, NVIDIA telemetry, and Win32 trialware.
+- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `100` protected rules).
+- **`[4]` Read-Only PC Audit & Health Report** — saves a sanitized offline snapshot (`schema_version: 4`): live CPU & NVIDIA GPU fan/util/P-state telemetry, SSD/NVMe SMART & laptop battery wear (with `powercfg /batteryreport` fallback), offline GPU AV1 hardware-decode advisory, Modern Standby (S0ix) detection, grouped Driver Health table with Surface/OEM guidance, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomaly check, USB/NDIS/low-disk traps, Hz mismatch, and Win32 trialware.
 - **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0 (including USB/Wi-Fi & Win11 DoH backups).
 - **`[6]` CPU Boost Mode Switcher** — switch AC CPU boost (`Efficient Aggressive` / `Disabled` / `Aggressive`) natively with zero third-party drivers.
 - **`[7]` Safe Storage Cleanup** — preview & clear `%TEMP%` + optional official `DISM` cache (never touches personal files).
-- **`[8]` USB & Wi-Fi Low-Jitter Tuner** — opt-in, backed-up USB power-off, orphaned OEM NDIS filter unbind, dynamic Wi-Fi low-jitter tuning, live IPv4/IPv6 DNS latency benchmark, and native Windows 11 DNS-over-HTTPS (`-EnableDoH`, reversible via `[5]` Restore).
+- **`[8]` USB & Wi-Fi Low-Jitter Tuner** — opt-in, backed-up, Modern Standby (`S0ix`) & Wi-Fi link-quality aware USB power-off, orphaned OEM NDIS filter unbind, dynamic Wi-Fi tuning, live IPv4/IPv6 DNS latency benchmark, and native Windows 11 DNS-over-HTTPS (`-EnableDoH`, reversible via `[5]` Restore).
 - **`[9]` Pre-Update Driver Backup & Rollback** — 100% offline `pnputil` OEM `.inf` driver export/reinstall + System Restore Point before updating drivers.
 - **`[10]` System Integrity Check & Repair** — safe opt-in `DISM /CheckHealth`, `/ScanHealth`, or `/RestoreHealth` + `sfc /scannow` helper with sanitized logs.
+- **`[11]` Compare Before & After Snapshots** — 100% offline, zero-Python before/after metric & inventory diff (with per-user service normalization).
 - **`[H]` Beginner's Guide & Plain-English Glossary** — 1-screen offline explainer before you start.
 
 ---
@@ -102,7 +103,7 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 ```text
 ========================================================================
-  CleanYourPC v0.7.0 — Offline Beginner's Guide & Plain-English Glossary
+  CleanYourPC v0.8.0 — Offline Beginner's Guide & Plain-English Glossary
 ========================================================================
 
 WHAT ARE THESE ITEM TYPES?
@@ -133,12 +134,12 @@ WHAT DO THE SAFETY TIERS MEAN?
 
 ## Safety guardrails
 
-CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`95` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
+CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`100` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
 
 - **Core Windows OS, Store, Media Codecs & Utilities:** `Microsoft.WindowsStore`, `WinAppRuntime`, `Winget.Source`, `HEVC`/`HEIF`/`AVC`/`VP9`/`AV1` codecs, Edge WebView, Terminal, Calculator, Notepad, Snipping Tool, Paint, Photos, Camera.
 - **Windows Defender & Third-Party Antivirus:** `WinDefend`, `SecurityHealthService`, `Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`.
 - **Game Controllers:** `GameInputRedistService`, `GameInputSvc`, and `XboxService` (Microsoft GameInput controller drivers — frequently mistaken for Xbox app bloat!).
-- **Multi-Brand Hardware, Fan, Audio & Fn-Key Bridges:** NVIDIA, AMD, Intel DPTF/IPF (`ipfsvc`, `dptftcs`), Realtek, Dolby, DTS, `AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSEU_Host_Launcher`, `SurfaceService`.
+- **Multi-Brand Hardware, Fan, Audio, Biometrics & Fn-Key Bridges:** NVIDIA, AMD, Intel DPTF/IPF/Audio (`ipfsvc`, `dptftcs`, `esifsvc`, `IntelAudioService`), Realtek, Dolby, DTS, Windows Hello (`WbioSrvc`), BitLocker (`BDESVC`), Pen (`PenService*`), `AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSEU_Host_Launcher`, `SurfaceService`.
 - **Personal Data & Hibernation:** Never deletes local `OneDrive` folders or disables Windows Hibernation.
 
 See **[docs/DOS-AND-DONTS.md](docs/DOS-AND-DONTS.md)** for the full list of hard-won Windows/OEM gotchas.
@@ -153,6 +154,7 @@ Every verified profile under [`examples/`](examples/README.md) improves offline 
 |---|---|---|---|
 | **HP** | [OMEN 15 (`15-en0010ca`)](examples/hp-omen-15-en0010ca/README.md) | Windows 11 Home | **+5.7 GB** idle RAM freed, **-28** services, **-39** Appx, OEM AC power traps fixed |
 | **MSI** | [Z270 Gaming Aegis X3 (`MS-B909`)](examples/msi-aegis-x3-win10/README.md) | Windows 10 Enterprise | **+2.37 GB** idle RAM freed, **+9.16 GB** `C:` freed, **-16** Appx, **35/35** applied (`0` failed) |
+| **Microsoft** | [Surface Laptop 3 (Modern Standby S0ix)](examples/microsoft-surface-laptop-3/README.md) | Windows 11 Home | **+1.78 GB** idle RAM freed (`1.80 → 3.58 GB`), **+30.9 GB** `C:` freed, **-35** Appx, Surface/Hello/BitLocker intact |
 | **Dell / Lenovo / ASUS / Acer / Samsung / Custom** | *Add your PC!* | Win 10 / 11 | Copy [`examples/_template/`](examples/_template/README.md) and open a PR |
 
 ---
@@ -189,6 +191,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\audit.ps1 -OutFile .\snapshots\before.json -Json
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanyourpc.ps1 -ProfilePath .\my-pc.plan.txt -ApplyProfile -CreateRestorePoint
+.\tools\run-plan.bat .\my-pc.plan.txt
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\compare.ps1 -Before .\snapshots\before.json -After .\snapshots\after.json -Markdown
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cpu-boost.ps1 -Mode Status
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\cleanup-storage.ps1 -DryRun
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\usb-wifi-tune.ps1 -DryRun -BenchmarkDns -DnsMode AutoBest -EnableDoH
