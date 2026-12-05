@@ -2,6 +2,34 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.8.0] — 2026-12-04
+
+### Added
+- **Zero-Python Snapshot Comparison & Per-User Service Normalization (`#20`):**
+  - Added `tools/compare.ps1` (`-Before`, `-After`, `-Markdown`, `-Json`, plus automatic oldest-vs-newest selection) so stock Windows 10/11 users and AI agents without Python can compare before/after snapshots offline.
+  - Wired **`[11] Compare Before & After Snapshots`** into `CleanYourPC.bat`.
+  - Normalized per-user Windows service session suffixes (`_[0-9a-f]{4,}$` → `_<session>`) across both `tools/compare.ps1` and `tools/cyp_core/compare.py`, eliminating false post-reboot service diffs and focusing strictly on `start_mode` changes (`Disabled` / `Manual`).
+- **Explicit Per-Plan-Line Apply Outcomes, Summary Counters & Clean JSON Backups (`#17`):**
+  - `-ProfilePath` / `-ApplyProfile` now tracks every planned target and logs explicit `[OK]`, `[SKIP]` (already compliant / OS-gated), `[WARN]` (not found), and `[BLOCKED]` (protected) outcomes plus a final `Planned | Applied | Compliant | Skipped | NotFound | Blocked | Failed` summary (console, logs, and `-Json`).
+  - Fixed PowerShell 5.1 empty-array JSON serialization so unchanged backup files (`services.json`, `startup.json`, `tasks.json`, `power.json`) write valid `[]` instead of 0-byte files.
+  - Enhanced `tools/restore.ps1` to remove newly-created empty parent keys when reverting `KeyExisted: false` registry entries, and silenced non-elevated `Get-Service` `InvalidOperationException` noise.
+- **Audit Honesty, Surface `batteryreport` Fallback, `Iris Plus` AV1 & Non-Zero CIM Errors (`#18`):**
+  - Added top-level `degraded: true/false` to `audit.ps1` snapshots and a warning banner in `report.py` when core CIM/WMI collectors fail (e.g., restricted agent sandboxes).
+  - Added a zero-dependency `powercfg /batteryreport /xml` fallback (`ConvertFrom-BatteryReportXml`) in `Get-LaptopBatteryHealth` for Surface & Modern Standby laptops where `root\wmi` battery classes return empty, plus explicit `unavailable_reason` fields on battery and storage SMART telemetry.
+  - Added `Intel(R) Iris(R) Plus Graphics` (10th-gen Ice Lake) to pre-AV1 GPU detection (`av1_hw_decode: false`, `vp9_hw_decode: true`).
+  - `tools/driver-backup.ps1` and `tools/usb-wifi-tune.ps1` now report clear CIM/WMI errors and exit non-zero when WMI is blocked instead of silently printing 0 packages or offline/already-tuned.
+- **Smart Driver & BIOS Health: `1968-07-17` INF Stub Filter, `.inf` Grouping & Surface OEM Guidance (`#19`):**
+  - Added `Resolve-DriverHealthRecords` (`tools/lib/audit-checks.ps1`): classifies pre-1990 vendor INF stub dates (like Intel's `1968-07-17`) as `Stub (Chipset)` instead of `AGING (>2y)`, collapses duplicate Chipset devices sharing the same `.inf` + version (`xN devices`), detects Microsoft Surface OEM hardware to show Windows Update / Surface Driver Pack guidance instead of noisy generic aging traps, and populates `guidance` consistently across CLI and HTML reports.
+- **Modern Standby (`S0ix`) & Wi-Fi Link-Quality Aware `usb-wifi-tune.ps1` (`#21`):**
+  - Skips USB hub/controller `MSPower_DeviceEnable` changes by default on Modern Standby (`S0ix`) laptops to preserve sleep battery life (opt-in via `-IncludeUsbOnModernStandby`).
+  - Added `Get-WifiLinkQuality` (`ConvertFrom-NetshWlanInterfaces`): skips aggressive `Preferred Band` and `Roaming Aggressiveness` overrides on healthy 5/6 GHz links (`Signal >= 80%` and `0` drops in 72h; opt-in via `-ForceWifiBandTuning`).
+  - Clarified DNS benchmark winner output (`Cloudflare (15 ms) -> preset 'CloudflareGoogle'`) and recorded `wifi_self_recovered_7d` in `audit.ps1`.
+- **Microsoft Surface Laptop 3 Tested Profile, Catalog/Guardrails Expansion & Runbook Upgrades (`#22`):**
+  - Added 3rd verified PC profile: **`examples/microsoft-surface-laptop-3/`** (`1.80 → 3.58 GB` idle free RAM, `+30.9 GB` C: free, `80 → 45` Appx, `131 → 119` services, Modern Standby `S0ix`).
+  - Expanded `catalog/protected.json` (`100` rules): added `esifsvc`, `IntelAudioService`, `WbioSrvc` (Windows Hello), `BDESVC` (BitLocker), and `PenService*`.
+  - Expanded `catalog/microsoft.json` (`139` catalog items): added `Microsoft.M365Companions`, `Microsoft.OneConnect`, `Microsoft.Messaging`, `Microsoft.SurfaceHub`, `Microsoft.Whiteboard`, `MicrosoftTeams`, `MSTeams`, `Microsoft.ZuneMusic`, and `Microsoft.ZuneVideo`.
+  - Added generic self-elevating `tools/run-plan.bat`, broadened `.gitignore` (`*plan*.txt`, `run-*.bat`), documented `appx` snapshot schema in `AGENTS.md`, and upgraded `PROMPT.md` with Admin-first audit guidance, sandbox/Python-stub notes, post-run plan verification, and reboot-resume checkpoints.
+
 ## [0.7.1] — 2026-12-04
 
 ### Added

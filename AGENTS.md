@@ -12,8 +12,9 @@ Instructions for AI coding assistants (Antigravity, Claude Code, Codex, Gemini C
    - New vendor bloat belongs in `catalog/oems/<vendor>.json`; universal tweaks belong in `catalog/tweaks.json`; hard-blocked OS/hardware/AV/controller rules belong in `catalog/protected.json`; tested PCs belong in `examples/<brand-model>/`.
 3. **Zero Redundant Scans & Machine-Readable Agent DX:**
    - Always invoke PowerShell scripts with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File ...` so fresh PCs with default `Restricted` ExecutionPolicy succeed on step 1.
-   - Use the single-pass flow: capture one snapshot (`audit.ps1 -OutFile .\snapshots\before.json -Json`), match against it without rescanning (`cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json`), write approved `plan_line` targets (`appx:`, `service:`, `task:`, `startup:`, `tweak:`) into a `.plan.txt` file, and apply via `-ProfilePath <file> -ApplyProfile` (targeted lookup only).
-   - Never use global `$ErrorActionPreference = 'SilentlyContinue'` in audit scripts; use scoped `try/catch` blocks and explicit `warnings` / `requires_admin` fields.
+   - Use the single-pass flow: capture one Admin snapshot (`audit.ps1 -OutFile .\snapshots\before.json`, check `degraded: false`), match against it without rescanning (`cleanyourpc.ps1 -FromSnapshot .\snapshots\before.json -NonInteractive -IncludeUnknown -Json`), write approved `plan_line` targets (`appx:`, `service:`, `task:`, `startup:`, `tweak:`) into a `.plan.txt` file, apply via `-ProfilePath <file> -ApplyProfile` (targeted lookup with explicit per-line `[OK]`/`[SKIP]`/`[WARN]`/`[BLOCKED]` summary), and compare via zero-Python `tools/compare.ps1`.
+   - Snapshot schema note: `appx` is a `list[str]` of package names (e.g., `["Microsoft.BingNews"]`), while `services`, `tasks`, `startup`, and `drivers` are lists of structured objects.
+   - Never use global `$ErrorActionPreference = 'SilentlyContinue'` in audit scripts; use scoped `try/catch` blocks and explicit `warnings` / `degraded` / `requires_admin` fields.
 4. **Non-Negotiable Safety Guardrails:**
    - Every apply path MUST enforce `catalog/protected.json` and create a timestamped backup under `backups/` before making changes.
    - Never touch third-party antivirus suites, `GameInputRedistService`/`XboxService`, OEM fan/Fn/thermal/audio drivers, local `OneDrive` user files, or Windows Hibernation.
@@ -37,4 +38,4 @@ python -m unittest discover -s tests -v
 ```
 
 ## Privacy & Sanitization Guardrail
-Never commit `backups/`, `snapshots/`, `logs/`, `*.plan.txt`, `*.html` reports, usernames, SIDs, local paths, LAN IPs, MAC addresses, or hardware serial numbers into `examples/` or docs.
+Never commit `backups/`, `snapshots/`, `logs/`, `*plan*.txt`, `run-*.bat`, `*.html` reports, usernames, SIDs, local paths, LAN IPs, MAC addresses, or hardware serial numbers into `examples/` or docs.

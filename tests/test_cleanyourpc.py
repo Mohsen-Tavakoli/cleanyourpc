@@ -185,7 +185,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
-        self.assertEqual(total_profiles, 2, "Expected 2 verified profiles with examples/_template excluded")
+        self.assertEqual(total_profiles, 3, "Expected 3 verified profiles with examples/_template excluded")
 
 
 class TestCleanYourPCNegativeValidation(unittest.TestCase):
@@ -696,6 +696,20 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         no_tel_score = cleanyourpc.compute_health_score(no_tel)
         self.assertEqual(no_tel_score["score"], score_after["score"] - 4)
 
+        # Degraded snapshot banner, battery unavailable_reason, and OEM-Managed/Stub driver guidance
+        deg = json.loads(json.dumps(after))
+        deg["degraded"] = True
+        deg["battery_health"] = {"present": True, "charge_pct": 100, "health_pct": None, "unavailable_reason": "Firmware does not expose mWh."}
+        deg["drivers"] = [
+            {"role": "Chipset", "device": "Intel LPC", "driver_version": "10.1.12.2", "driver_date": "1968-07-17", "status": "Stub (Chipset)", "guidance": "Vendor INF placeholder date."},
+            {"role": "GPU", "device": "Intel Iris Plus", "driver_version": "31.0.101.2125", "driver_date": "2023-05-23", "status": "OEM-Managed (Windows Update)", "guidance": "Surface drivers ship via Windows Update."},
+        ]
+        deg_html = cleanyourpc.render_html_report(deg)
+        self.assertIn("Degraded Snapshot:", deg_html)
+        self.assertIn("Firmware does not expose mWh.", deg_html)
+        self.assertIn("Vendor INF placeholder date.", deg_html)
+        self.assertIn("Surface drivers ship via Windows Update.", deg_html)
+
         with tempfile.TemporaryDirectory() as td:
             bf = Path(td) / "before.json"
             af = Path(td) / "after.json"
@@ -713,6 +727,50 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             rendered = out_html.read_text(encoding="utf-8")
             self.assertIn("Before vs. After Cleanup", rendered)
             self.assertIn("+4.7 GB", rendered)
+
+    def test_v080_surface_guardrails_catalog_and_per_user_service_compare(self) -> None:
+        rules = cleanyourpc.load_protected_rules()
+        for svc in ("esifsvc", "IntelAudioService", "WbioSrvc", "BDESVC", "PenService_41c40", "SurfaceService"):
+            self.assertIsNotNone(cleanyourpc.is_protected("service", svc, rules), f"Expected protected service: {svc}")
+
+        cat_ids = {it["id"] for it in cleanyourpc.load_catalog_items()}
+        for expected in (
+            "appx:Microsoft.M365Companions",
+            "appx:Microsoft.OneConnect",
+            "appx:Microsoft.Messaging",
+            "appx:Microsoft.SurfaceHub",
+            "appx:Microsoft.Whiteboard",
+            "appx:MicrosoftTeams",
+            "appx:MSTeams",
+            "appx:Microsoft.ZuneMusic",
+            "appx:Microsoft.ZuneVideo",
+        ):
+            self.assertIn(expected, cat_ids, f"Missing expected v0.8.0 catalog entry: {expected}")
+
+        # Per-user service suffix normalization prevents false diffs across sessions
+        before = {
+            "services": [
+                {"name": "AarSvc_41c40", "start_mode": "Manual", "state": "Stopped"},
+                {"name": "CDPUserSvc_41c40", "start_mode": "Auto", "state": "Running"},
+            ],
+            "appx": [],
+            "tasks": [],
+            "startup": [],
+            "traps": [],
+        }
+        after = {
+            "services": [
+                {"name": "AarSvc_99ff1", "start_mode": "Manual", "state": "Running"},
+                {"name": "CDPUserSvc_99ff1", "start_mode": "Disabled", "state": "Stopped"},
+            ],
+            "appx": [],
+            "tasks": [],
+            "startup": [],
+            "traps": [],
+        }
+        diff = cleanyourpc.compare_snapshots(before, after)
+        self.assertEqual(diff["disabled_services"], ["CDPUserSvc_<session>"])
+        self.assertEqual(diff["manual_services"], [])
 
 
 if __name__ == "__main__":

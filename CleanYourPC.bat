@@ -21,13 +21,14 @@ echo   [7] Safe Storage Cleanup (Preview / Clear %%TEMP%% ^& Windows Cache)
 echo   [8] USB ^& Wi-Fi Low-Jitter Tuner (Preview / Apply / DNS+DoH, Reversible)
 echo   [9] Pre-Update Driver Backup ^& Rollback (100%% Offline pnputil)
 echo  [10] System Integrity Check ^& Repair (Safe DISM / SFC Helper)
+echo  [11] Compare Before ^& After Snapshots (100%% Offline, Zero Python)
 echo   [H] Beginner's Guide ^& Plain-English Glossary (Offline Help)
 echo   [0] Exit
 echo.
 echo   Tip: During review, press [I] on any item for a plain-English Info Card!
 echo.
 set "choice="
-set /p choice=Choose an option (0-10, or H): 
+set /p choice=Choose an option (0-11, or H): 
 
 if "%choice%"=="1" goto dryrun
 if "%choice%"=="2" goto apply
@@ -39,6 +40,7 @@ if "%choice%"=="7" goto storage
 if "%choice%"=="8" goto usbwifi
 if "%choice%"=="9" goto driverbackup
 if "%choice%"=="10" goto sysrepair
+if "%choice%"=="11" goto comparesnaps
 if /I "%choice%"=="H" goto helpguide
 if "%choice%"=="0" goto end
 goto menu
@@ -178,6 +180,14 @@ set /p r2choice=Choose integrity option (1-4):
 if "%r2choice%"=="1" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Check
 if "%r2choice%"=="2" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Scan
 if "%r2choice%"=="3" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\system-repair.ps1" -Mode Repair
+echo.
+pause
+goto menu
+
+:comparesnaps
+echo.
+echo Comparing the oldest and newest audit snapshots in snapshots\ (100%% offline)...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\compare.ps1"
 echo.
 pause
 goto menu

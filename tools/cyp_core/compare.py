@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import VERSION
+
+_USER_SVC_SUFFIX_RE = re.compile(r"_[0-9a-fA-F]{4,}$")
+
+
+def normalize_service_name(name: str) -> str:
+    """Normalize per-user Windows service session suffixes (e.g. AarSvc_41c40 -> AarSvc_<session>)."""
+    return _USER_SVC_SUFFIX_RE.sub("_<session>", name)
 
 
 def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
@@ -45,8 +53,16 @@ def compare_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str
     a_appx = set(str(x) for x in (after.get("appx") or []) if x)
     removed_appx = sorted(b_appx - a_appx)
 
-    b_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (before.get("services") or []) if s and s.get("name")}
-    a_svcs = {str(s["name"]): str(s.get("start_mode", "")).lower() for s in (after.get("services") or []) if s and s.get("name")}
+    b_svcs = {
+        normalize_service_name(str(s["name"])): str(s.get("start_mode", "")).lower()
+        for s in (before.get("services") or [])
+        if s and s.get("name")
+    }
+    a_svcs = {
+        normalize_service_name(str(s["name"])): str(s.get("start_mode", "")).lower()
+        for s in (after.get("services") or [])
+        if s and s.get("name")
+    }
     disabled_services = sorted(
         name for name, prev_mode in b_svcs.items()
         if prev_mode != "disabled" and a_svcs.get(name) == "disabled"

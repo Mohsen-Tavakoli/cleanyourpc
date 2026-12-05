@@ -113,14 +113,19 @@ function Get-LiveServicesInventory {
     }
     if ($svcs.Count -eq 0) {
         try {
-            $svcs = @(Get-Service -ErrorAction Stop | Where-Object { $_.StartType -ne 'Disabled' } | ForEach-Object {
-                [PSCustomObject]@{
-                    Name        = $_.Name
-                    DisplayName = $_.DisplayName
-                    StartMode   = $_.StartType.ToString()
-                    State       = $_.Status.ToString()
-                }
-            })
+            $rawGs = @(Get-Service -ErrorAction SilentlyContinue)
+            foreach ($gs in $rawGs) {
+                try {
+                    $stMode = $gs.StartType.ToString()
+                    if ($stMode -eq 'Disabled') { continue }
+                    $svcs += [PSCustomObject]@{
+                        Name        = $gs.Name
+                        DisplayName = $gs.DisplayName
+                        StartMode   = $stMode
+                        State       = $gs.Status.ToString()
+                    }
+                } catch {}
+            }
         } catch {
             $svcs = @()
         }
@@ -635,9 +640,114 @@ function Find-ActionableItems {
         @{ Expression = { if ($_.Category -like 'Uncataloged*') { 2 } elseif ($_.Tier -eq 'safe') { 0 } else { 1 } } }, `
         Category, Name, Target)
 
+    # Track explicit per-plan-line outcomes when -ProfilePath was supplied (eliminates silent drops)
+    $profileOutcomes = @()
+    if ($null -ne $ProfileTargets) {
+        $twLookup = @{}
+        foreach ($tw in $TweaksCatalog) {
+            $k = ($tw.id -replace '^tweak:', '').ToLower()
+            $twLookup[$k] = $tw
+        }
+        foreach ($pt in $ProfileTargets) {
+            $parts = $pt.Split(':', 2)
+            if ($parts.Count -lt 2) { continue }
+            $pType = $parts[0]
+            $pRaw  = $parts[1]
+            $pPat  = (ConvertTo-LiveTargetPattern -Target $pRaw).ToLower()
+
+            $matchedPending = $false
+            foreach ($d in $detected) {
+                if ($d.Type -eq $pType) {
+                    if ($pType -eq 'tweak' -and $d.Target.ToLower() -eq $pRaw.ToLower()) {
+                        $matchedPending = $true; break
+                    } elseif ($pType -ne 'tweak' -and $d.Target.ToLower() -like $pPat) {
+                        $matchedPending = $true; break
+                    }
+                }
+            }
+            if ($matchedPending) {
+                $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'pending'; Reason = 'Matched and queued for preview/apply' }
+                continue
+            }
+
+            $matchedBlocked = $false
+            foreach ($rb in $runtimeBlocked) {
+                if ($rb.Type -eq $pType -and $rb.Target.ToLower() -like $pPat) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'blocked'; Reason = $rb.Reason }
+                    $matchedBlocked = $true; break
+                }
+            }
+            if ($matchedBlocked) { continue }
+
+            if ($pType -eq 'tweak') {
+                if ($SkipTweaks) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = 'Skipped by -SkipTweaks' }
+                } elseif (-not $twLookup.ContainsKey($pRaw.ToLower())) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'not_found'; Reason = 'Unknown tweak ID (not in catalog/tweaks.json)' }
+                } else {
+                    $twDef = $twLookup[$pRaw.ToLower()]
+                    if ($Tier -eq 'Safe' -and $twDef.tier -ne 'safe') {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Filtered out by -Tier $Tier" }
+                    } elseif ($Tier -eq 'Optional' -and $twDef.tier -ne 'optional') {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Filtered out by -Tier $Tier" }
+                    } elseif ($twDef.os -and ($twDef.os -notcontains $OsTag)) {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Not applicable on $OsTag" }
+                    } elseif ($twDef.PSObject.Properties['min_build'] -and $OsBuild -gt 0 -and $OsBuild -lt [int]$twDef.min_build) {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Requires Windows build >= $($twDef.min_build) (current: $OsBuild)" }
+                    } elseif ($twDef.PSObject.Properties['max_build'] -and $OsBuild -gt 0 -and $OsBuild -gt [int]$twDef.max_build) {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'skipped'; Reason = "Gated to Windows build <= $($twDef.max_build) (current: $OsBuild)" }
+                    } else {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Already in desired state' }
+                    }
+                }
+            } elseif ($pType -eq 'service') {
+                if ($catalogHandledTargets.ContainsKey(('service:' + $pRaw.ToLower()))) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Service already Manual/compliant or filtered by tier' }
+                } else {
+                    $isDisabledSvc = $false
+                    if ($Inventory.Source -eq 'snapshot' -and $Inventory.Snapshot) {
+                        $hit = @($Inventory.Snapshot.services | Where-Object { $_.name -and $_.name.ToLower() -like $pPat -and "$($_.start_mode)" -eq 'Disabled' })
+                        if ($hit.Count -gt 0) { $isDisabledSvc = $true }
+                    } else {
+                        try {
+                            $gs = Get-Service -Name $pRaw -ErrorAction Stop | Select-Object -First 1
+                            if ($gs -and $gs.StartType.ToString() -eq 'Disabled') { $isDisabledSvc = $true }
+                        } catch {}
+                    }
+                    if ($isDisabledSvc) {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Service already Disabled' }
+                    } else {
+                        $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'not_found'; Reason = 'Service not installed on this PC' }
+                    }
+                }
+            } elseif ($pType -eq 'task') {
+                $isDisabledTask = $false
+                if ($Inventory.Source -eq 'snapshot' -and $Inventory.Snapshot) {
+                    $hitT = @($Inventory.Snapshot.tasks | Where-Object { $_.name -and $_.name.ToLower() -like $pPat -and "$($_.state)" -eq 'Disabled' })
+                    if ($hitT.Count -gt 0) { $isDisabledTask = $true }
+                } else {
+                    try {
+                        $gt = @(Get-ScheduledTask -TaskName (ConvertTo-LiveTargetPattern -Target $pRaw) -ErrorAction Stop | Where-Object { $_.State -eq 'Disabled' })
+                        if ($gt.Count -gt 0) { $isDisabledTask = $true }
+                    } catch {}
+                }
+                if ($isDisabledTask) {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'already_compliant'; Reason = 'Scheduled task already Disabled' }
+                } else {
+                    $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'not_found'; Reason = 'Scheduled task not found on this PC' }
+                }
+            } elseif ($pType -eq 'appx') {
+                $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'not_found'; Reason = 'Store app not installed or already removed' }
+            } elseif ($pType -eq 'startup') {
+                $profileOutcomes += [PSCustomObject]@{ PlanLine = $pt; Status = 'not_found'; Reason = 'Startup entry not active in Run keys' }
+            }
+        }
+    }
+
     return [PSCustomObject]@{
-        Items          = @($detected)
-        RuntimeBlocked = @($runtimeBlocked)
+        Items           = @($detected)
+        RuntimeBlocked  = @($runtimeBlocked)
+        ProfileOutcomes = @($profileOutcomes)
     }
 }
 
@@ -721,6 +831,16 @@ function Export-CleanYourPCPlan {
     Write-Utf8NoBomFile -Path $Path -Content (($lines -join "`n") + "`n")
 }
 
+function ConvertTo-JsonArrayString {
+    param(
+        [AllowEmptyCollection()][array]$Items = @(),
+        [int]$Depth = 4
+    )
+    if ($null -eq $Items -or $Items.Count -eq 0) { return '[]' }
+    if ($Items.Count -eq 1) { return (ConvertTo-Json -InputObject @($Items) -Depth $Depth) }
+    return ($Items | ConvertTo-Json -Depth $Depth)
+}
+
 function Invoke-CleanYourPCBackupAndApply {
     param(
         [Parameter(Mandatory = $true)][array]$Selected,
@@ -732,7 +852,10 @@ function Invoke-CleanYourPCBackupAndApply {
         [Parameter(Mandatory = $true)][string]$ModeLabel,
         [string]$LogFile,
         [switch]$ApplyProfile,
-        [switch]$CreateRestorePoint
+        [switch]$CreateRestorePoint,
+        [AllowNull()][array]$ProfileOutcomes = $null,
+        [AllowNull()][array]$BlockedTargets = $null,
+        [int]$SkippedAdminCount = 0
     )
 
     $Selected = Resolve-SnapshotSelectionsForApply -Selected $Selected
@@ -799,12 +922,12 @@ function Invoke-CleanYourPCBackupAndApply {
         }
     }
 
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'services.json') -Content ($svcBackup | ConvertTo-Json -Depth 4)
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'tasks.json') -Content ($taskBackup | ConvertTo-Json -Depth 4)
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'startup.json') -Content ($startupBackup | ConvertTo-Json -Depth 4)
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'appx.json') -Content ($appxBackup | ConvertTo-Json -Depth 4)
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'registry.json') -Content ($regBackup | ConvertTo-Json -Depth 4)
-    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'power.json') -Content ($powerBackup | ConvertTo-Json -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'services.json') -Content (ConvertTo-JsonArrayString -Items $svcBackup -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'tasks.json') -Content (ConvertTo-JsonArrayString -Items $taskBackup -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'startup.json') -Content (ConvertTo-JsonArrayString -Items $startupBackup -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'appx.json') -Content (ConvertTo-JsonArrayString -Items $appxBackup -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'registry.json') -Content (ConvertTo-JsonArrayString -Items $regBackup -Depth 4)
+    Write-Utf8NoBomFile -Path (Join-Path $backupDir 'power.json') -Content (ConvertTo-JsonArrayString -Items $powerBackup -Depth 4)
 
     $manifest = [ordered]@{
         version    = $Version
@@ -818,6 +941,20 @@ function Invoke-CleanYourPCBackupAndApply {
 
     Write-Host ("[BACKUP] Snapshot saved to: {0}" -f $backupDir) -ForegroundColor Green
     Write-CleanYourPCLog -Path $LogFile -Message ("[BACKUP] Saved snapshot ({0} items) to backups\backup-{1}" -f $Selected.Count, $stamp)
+    if ($null -ne $ProfileOutcomes) {
+        foreach ($po in $ProfileOutcomes) {
+            if ($po.Status -eq 'already_compliant' -or $po.Status -eq 'skipped') {
+                Write-CleanYourPCLog -Path $LogFile -Message ("[SKIP] {0} ({1})" -f $po.PlanLine, $po.Reason)
+            } elseif ($po.Status -eq 'not_found') {
+                Write-CleanYourPCLog -Path $LogFile -Message ("[WARN] {0} ({1})" -f $po.PlanLine, $po.Reason)
+            }
+        }
+    }
+    if ($null -ne $BlockedTargets) {
+        foreach ($blk in $BlockedTargets) {
+            Write-CleanYourPCLog -Path $LogFile -Message ("[BLOCKED] {0}:{1} ({2})" -f $blk.Type, $blk.Target, $blk.Reason)
+        }
+    }
 
     if ($IsAdmin) {
         $wantRp = $CreateRestorePoint
@@ -942,9 +1079,21 @@ function Invoke-CleanYourPCBackupAndApply {
         }
     }
 
-    Write-CleanYourPCLog -Path $LogFile -Message ("=== Complete | Applied={0} | Failed={1} ===" -f $applied, $failed)
-    Write-Host ""
-    Write-Host ("Done! Applied: {0} | Failed: {1}" -f $applied, $failed) -ForegroundColor Cyan
+    if ($null -ne $ProfileOutcomes) {
+        $compliantCnt = @($ProfileOutcomes | Where-Object { $_.Status -eq 'already_compliant' }).Count
+        $skippedCnt   = @($ProfileOutcomes | Where-Object { $_.Status -eq 'skipped' }).Count + $SkippedAdminCount
+        $notFoundCnt  = @($ProfileOutcomes | Where-Object { $_.Status -eq 'not_found' }).Count
+        $blockedCnt   = if ($null -ne $BlockedTargets) { $BlockedTargets.Count } else { 0 }
+        $plannedCnt   = $ProfileOutcomes.Count + $blockedCnt
+        $sumLine = "=== Complete | Planned={0} | Applied={1} | Compliant={2} | Skipped={3} | NotFound={4} | Blocked={5} | Failed={6} ===" -f $plannedCnt, $applied, $compliantCnt, $skippedCnt, $notFoundCnt, $blockedCnt, $failed
+        Write-CleanYourPCLog -Path $LogFile -Message $sumLine
+        Write-Host ""
+        Write-Host ("Done! Planned: {0} | Applied: {1} | Already Compliant: {2} | Skipped: {3} | Not Found: {4} | Blocked: {5} | Failed: {6}" -f $plannedCnt, $applied, $compliantCnt, $skippedCnt, $notFoundCnt, $blockedCnt, $failed) -ForegroundColor Cyan
+    } else {
+        Write-CleanYourPCLog -Path $LogFile -Message ("=== Complete | Applied={0} | Failed={1} ===" -f $applied, $failed)
+        Write-Host ""
+        Write-Host ("Done! Applied: {0} | Failed: {1}" -f $applied, $failed) -ForegroundColor Cyan
+    }
     Write-Host ("Session log (sanitized, safe to share for debugging): {0}" -f $LogFile) -ForegroundColor DarkGray
     Write-Host ("To undo everything anytime, run: .\tools\restore.ps1 -BackupDir `"{0}`"" -f $backupDir) -ForegroundColor DarkGray
 

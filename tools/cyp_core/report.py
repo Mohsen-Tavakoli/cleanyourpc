@@ -216,9 +216,10 @@ def render_html_report(
                 f"Charge: {_esc(battery.get('charge_pct'))}%)</p>"
             )
         else:
+            b_reason = battery.get("unavailable_reason") or "Run as Administrator to read design vs. full-charge mWh capacity."
             bat_html = (
                 f"<p><strong>Laptop Battery:</strong> Present (Charge: {_esc(battery.get('charge_pct'))}%). "
-                "<span class='muted'>Run as Administrator to read design vs. full-charge mWh capacity.</span></p>"
+                f"<span class='muted'>{_esc(b_reason)}</span></p>"
             )
 
     codec_html = ""
@@ -307,9 +308,13 @@ def render_html_report(
     drv_rows = []
     for dr in drivers:
         st = str(dr.get("status", "OK"))
-        cls = "warn" if st.startswith("AGING") else ("info" if st.startswith("Inbox") else "ok")
+        cls = "warn" if st.startswith("AGING") else ("info" if st.startswith(("Inbox", "Stub", "OEM-Managed")) else "ok")
+        g_txt = str(dr.get("guidance") or "").strip()
+        dev_cell = _esc(dr.get("device"))
+        if g_txt:
+            dev_cell += f"<div class='muted' style='font-size:0.8rem;'>{_esc(g_txt)}</div>"
         drv_rows.append(
-            f"<tr><td>{_esc(dr.get('role'))}</td><td>{_esc(dr.get('device'))}</td>"
+            f"<tr><td>{_esc(dr.get('role'))}</td><td>{dev_cell}</td>"
             f"<td><code>{_esc(dr.get('driver_version'))}</code></td><td>{_esc(dr.get('driver_date'))}</td>"
             f"<td><span class='pill {cls}'>{_esc(st)}</span></td></tr>"
         )
@@ -383,6 +388,14 @@ def render_html_report(
         else "<p class='muted'>Zero deductions — clean hardware, drivers, and hygiene checks.</p>"
     )
 
+    degraded_banner = (
+        "<div class='callout warn' style='margin-bottom:16px;'><strong>Degraded Snapshot:</strong> "
+        "Core Windows CIM/WMI collectors were unavailable when this audit was captured (e.g., restricted sandbox). "
+        "Re-run <code>tools\\audit.ps1</code> in an Administrator PowerShell before comparing or tuning.</div>"
+        if active.get("degraded")
+        else ""
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -441,6 +454,7 @@ def render_html_report(
     </div>
   </header>
 
+  {degraded_banner}
   <div class="grid">
     <div class="stat"><div class="label">Idle Free RAM</div><div class="val">{_esc(metrics.get('ram_free_gb'))} / {_esc(metrics.get('ram_total_gb', hw.get('ram_gb')))} GB</div></div>
     <div class="stat"><div class="label">C: Free Space</div><div class="val">{_esc(metrics.get('c_free_gb'))} GB ({_esc(metrics.get('c_free_pct'))}%)</div></div>

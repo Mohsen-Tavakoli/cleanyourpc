@@ -57,13 +57,19 @@ $freeRam   = if ($os) { [math]::Round($os.FreePhysicalMemory / 1MB, 2) } else { 
 $cFree     = if ($cDrv) { [math]::Round($cDrv.FreeSpace / 1GB, 2) } else { 0 }
 $cSize     = if ($cDrv) { [math]::Round($cDrv.Size / 1GB, 1) } else { 0 }
 $cFreePct  = if ($cSize -gt 0) { [math]::Round(($cFree / $cSize) * 100, 1) } else { 100 }
-$vendor    = if ($cs) { $cs.Manufacturer.Trim() } else { "Unknown" }
-$model     = if ($cs) { $cs.Model.Trim() } else { "Unknown" }
+$vendor       = if ($cs) { $cs.Manufacturer.Trim() } else { "Unknown" }
+$model        = if ($cs) { $cs.Model.Trim() } else { "Unknown" }
+$isSurfaceOem = ($vendor -match 'Microsoft Corporation' -and $model -match 'Surface')
+$isDegraded   = ($null -eq $os -or $null -eq $cs)
 
 $powerPlatform = Get-ModernStandbyInfo
 
 Write-AuditLine ""
 Write-AuditLine "--- System Snapshot ---" 'Yellow'
+if ($isDegraded) {
+    Write-AuditLine "  [WARN] DEGRADED AUDIT: Core Windows CIM/WMI collectors failed (likely restricted sandbox)." 'Red'
+    Write-AuditLine "         Do NOT compare against this snapshot — run in a normal or Administrator PowerShell." 'Yellow'
+}
 Write-AuditLine ("  OS       : {0} (Build {1}, tag={2}, Admin={3})" -f $osCaption, $osBuild, $osTag, $isAdmin)
 Write-AuditLine ("  Hardware : {0} {1}{2}" -f $vendor, $model, $(if ($powerPlatform.modern_standby) { ' [Modern Standby S0ix]' } else { '' }))
 $cpuTelemetry = Get-CpuLiveTelemetry -CpuObj $cpu
@@ -213,9 +219,11 @@ if ($batteryHealth.present) {
     if ($null -ne $batteryHealth.health_pct) {
         $bCol = if ($batteryHealth.health_pct -lt 70) { 'Yellow' } else { 'Gray' }
         $cycTxt = if ($null -ne $batteryHealth.cycle_count) { " | Cycles=$($batteryHealth.cycle_count)" } else { '' }
-        Write-AuditLine ("  [Battery] Health: {0}% ({1} / {2} mWh) | Charge: {3}%{4}" -f $batteryHealth.health_pct, $batteryHealth.full_charge_capacity_mwh, $batteryHealth.design_capacity_mwh, $batteryHealth.charge_pct, $cycTxt) $bCol
+        $srcTxt = if ($batteryHealth.source -eq 'powercfg-batteryreport') { ' [batteryreport]' } else { '' }
+        Write-AuditLine ("  [Battery] Health: {0}% ({1} / {2} mWh) | Charge: {3}%{4}{5}" -f $batteryHealth.health_pct, $batteryHealth.full_charge_capacity_mwh, $batteryHealth.design_capacity_mwh, $batteryHealth.charge_pct, $cycTxt, $srcTxt) $bCol
     } else {
-        Write-AuditLine ("  [Battery] Present (Charge: {0}%). Run as Administrator for design vs. full-charge mWh health %." -f $batteryHealth.charge_pct) 'DarkGray'
+        $reasonTxt = if ($batteryHealth.unavailable_reason) { $batteryHealth.unavailable_reason } else { 'Run as Administrator for design vs. full-charge mWh health %.' }
+        Write-AuditLine ("  [Battery] Present (Charge: {0}%). {1}" -f $batteryHealth.charge_pct, $reasonTxt) 'DarkGray'
     }
 }
 if ($gpuCodec.av1_hw_decode -eq $false -and $gpuCodec.recommendation) {
@@ -228,92 +236,14 @@ if ($gpuCodec.av1_hw_decode -eq $false -and $gpuCodec.recommendation) {
 Write-AuditLine ""
 Write-AuditLine "--- Offline Driver Health (GPU / Wi-Fi / BT / Chipset / LAN / Storage) ---" 'Yellow'
 
-$driverRecords  = @()
-$seenDriverKeys = @{}
-$pnpDrivers     = @()
+$pnpDrivers = @()
 try { $pnpDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop) } catch { $auditWarnings += "Win32_PnPSignedDriver unavailable: $($_.Exception.Message)" }
-$hasAx200 = @($pnpDrivers | Where-Object { $_.DeviceName -match 'AX200' }).Count -gt 0
-
-foreach ($d in $pnpDrivers) {
-    $dName  = if ($d.DeviceName) { $d.DeviceName.Trim() } else { '' }
-    $dClass = if ($d.DeviceClass) { $d.DeviceClass.Trim() } else { '' }
-    if (-not $dName) { continue }
-
-    $role = $null
-    if ($dClass -eq 'Display') {
-        $role = 'GPU'
-    } elseif ($dClass -eq 'Net') {
-        if ($dName -match 'WAN Miniport|Kernel Debug|Hyper-V|TAP-|VPN|Virtual|Bluetooth Device|Wi-Fi Direct|Loopback|Teredo|6to4|ISATAP|QoS') { continue }
-        if ($dName -match 'Wi-Fi|Wireless|802\.11|AX\d{3}|BE\d{3}|AC-\d+|Killer.*Wireless|Qualcomm.*Wireless|Atheros.*Wireless|Realtek.*88|MediaTek.*Wi-Fi') {
-            $role = 'Wi-Fi'
-        } else {
-            $role = 'Ethernet'
-        }
-    } elseif ($dClass -eq 'Bluetooth') {
-        if ($dName -notmatch 'Intel|Realtek|Qualcomm|MediaTek|Broadcom|Bluetooth Radio|Wireless Bluetooth|Adapter') { continue }
-        if ($dName -match 'Enumerator|Avrcp|RFCOMM|Protocol') { continue }
-        $role = 'Bluetooth'
-    } elseif ($dClass -eq 'System') {
-        if ($dName -match 'AMD GPIO|AMD SMBus|AMD I2C|AMD PSP|AMD PCI|Intel\(R\).*(Chipset|Management Engine|Serial IO|SMBus|LPC|Dynamic Tuning|Innovation Platform)') {
-            $role = 'Chipset'
-        }
-    } elseif ($dClass -in @('SCSIAdapter', 'HDC')) {
-        if ($dName -match 'NVMe|AHCI|RAID|Storage Spaces|AMD-RAID|Intel.*RST|VMD') {
-            $role = 'Storage'
-        }
-    }
-    if (-not $role) { continue }
-
-    $dedup = ("{0}|{1}|{2}" -f $role, $dName, $d.DriverVersion).ToLowerInvariant()
-    if ($seenDriverKeys.ContainsKey($dedup)) { continue }
-    $seenDriverKeys[$dedup] = $true
-
-    $dtObj = $null
-    $dtStr = 'unknown'
-    if ($d.DriverDate) {
-        try {
-            $dtObj = [datetime]$d.DriverDate
-            $dtStr = $dtObj.ToString('yyyy-MM-dd')
-        } catch {
-            $dtStr = "$($d.DriverDate)"
-        }
-    }
-
-    $maxAgeCutoff = if ($role -eq 'GPU') { $now.AddMonths(-18) } else { $now.AddYears(-2) }
-    $status = 'OK'
-    $guidance = ''
-    if ($dtStr -in @('2006-06-20', '2006-06-21') -and $d.DriverVersion -like '10.0.*') {
-        $status = 'Inbox (Windows)'
-    } elseif ($dtObj -and $dtObj -lt $maxAgeCutoff) {
-        $status = if ($role -eq 'GPU') { 'AGING (>18m)' } else { 'AGING (>2y)' }
-    }
-
-    if ($role -eq 'GPU' -and $dName -match 'GTX\s*10[5678]0|GT\s*1030|TITAN X.*Pascal|TITAN Xp') {
-        $guidance = 'NVIDIA Pascal (GTX 10-series): R580 branch is the final Game Ready series; leave HAGS Off.'
-    } elseif ($role -eq 'Wi-Fi' -and $dName -match 'AX200') {
-        $guidance = 'Intel AX200 Wi-Fi: recommended final Wi-Fi branch is 24.20.2.1.'
-    } elseif ($role -eq 'Bluetooth' -and $hasAx200 -and $dName -match 'Intel.*Wireless Bluetooth') {
-        $guidance = 'Intel AX200 Bluetooth: 24.10.0.4 is the final EOL Bluetooth branch for AX200.'
-    }
-
-    $driverRecords += [ordered]@{
-        role           = $role
-        device         = $dName
-        manufacturer   = if ($d.Manufacturer) { $d.Manufacturer.Trim() } else { 'Unknown' }
-        driver_version = if ($d.DriverVersion) { $d.DriverVersion } else { 'unknown' }
-        driver_date    = $dtStr
-        inf_name       = if ($d.InfName) { $d.InfName } else { '' }
-        status         = $status
-        guidance       = $guidance
-    }
-}
-
-$driverRecords = @($driverRecords | Sort-Object { $_.role }, { $_.device })
+$driverRecords = Resolve-DriverHealthRecords -RawDrivers $pnpDrivers -Now $now -IsSurfaceOem:$isSurfaceOem
 if ($driverRecords.Count -eq 0) {
     Write-AuditLine "  No matching signed hardware drivers reported." 'DarkGray'
 } else {
     foreach ($dr in $driverRecords) {
-        $color = if ($dr.status -like 'AGING*') { 'Yellow' } elseif ($dr.status -like 'Inbox*') { 'DarkGray' } else { 'Gray' }
+        $color = if ($dr.status -like 'AGING*') { 'Yellow' } elseif ($dr.status -like 'Inbox*' -or $dr.status -like 'Stub*' -or $dr.status -like 'OEM-Managed*') { 'DarkGray' } else { 'Gray' }
         Write-AuditLine ("  [{0,-9}] {1} | v{2} ({3}) | {4}" -f $dr.role, $dr.device, $dr.driver_version, $dr.driver_date, $dr.status) $color
         if ($dr.guidance) {
             Write-AuditLine ("              Note: {0}" -f $dr.guidance) 'DarkCyan'
@@ -393,15 +323,19 @@ if ($cSize -gt 0 -and ($cFree -lt 20 -or $cFreePct -lt 15)) {
 
 # 6c. BIOS Age Check (> 2 years old)
 if ($bios -and $bios.ReleaseDate -and ($bios.ReleaseDate -lt $now.AddYears(-2))) {
-    $traps += ("BIOS version {0} is from {1} (>2 years old). Check your PC/motherboard vendor's official support page for newer firmware stability and security updates." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
+    if ($isSurfaceOem) {
+        Write-AuditLine ("  [INFO] Surface UEFI {0} is dated {1} (Surface firmware is managed via Windows Update -> Optional updates / Surface app)." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd')) 'DarkGray'
+    } else {
+        $traps += ("BIOS version {0} is from {1} (>2 years old). Check your PC/motherboard vendor's official support page for newer firmware stability and security updates." -f $bios.SMBIOSBIOSVersion, $bios.ReleaseDate.ToString('yyyy-MM-dd'))
+    }
 }
 
-# 6d. GPU Driver Age (> 18 months, skipping Windows Inbox 2006-06-20/21) & Refresh Rate Mismatch
+# 6d. GPU Driver Age (> 18 months, skipping Windows Inbox 2006-06-20/21 & Surface WU-managed drivers) & Refresh Rate Mismatch
 $isHybridGpu = ($gpus.Count -ge 2)
 foreach ($g in $gpus) {
     $gDateStr = if ($g.DriverDate) { $g.DriverDate.ToString('yyyy-MM-dd') } else { '' }
     $isInboxDisplay = ($gDateStr -in @('2006-06-20', '2006-06-21') -and $g.DriverVersion -like '10.0.*')
-    if (-not $isInboxDisplay -and $g.DriverDate -and ($g.DriverDate -lt $now.AddMonths(-18))) {
+    if (-not $isSurfaceOem -and -not $isInboxDisplay -and $g.DriverDate -and ($g.DriverDate -lt $now.AddMonths(-18))) {
         $extraTip = if ($isHybridGpu -and ($g.Name -match 'Radeon|Intel')) { " (Tip: select 'Driver Only' for a secondary iGPU to avoid extra overlay bloat.)" } else { "" }
         $traps += ("GPU driver for '{0}' is from {1} (>18 months old).{2}" -f $g.Name, $gDateStr, $extraTip)
     }
@@ -562,11 +496,13 @@ if ($traps.Count -eq 0) {
 }
 
 # --- 7. Build Sanitized Snapshot Object (Schema v4 — backwards compatible with v3) ---
+if ($servicesAll.Count -eq 0 -and $auditWarnings.Count -gt 0) { $isDegraded = $true }
 $snapshot = [ordered]@{
     schema_version    = 4
     version           = $CleanYourPCVersion
     captured_at       = (Get-Date -Format 'o')
     is_admin          = $isAdmin
+    degraded          = $isDegraded
     os                = [ordered]@{
         caption = $osCaption
         build   = $osBuild
@@ -604,6 +540,8 @@ $snapshot = [ordered]@{
         health_pct               = if ($batteryHealth.Contains('health_pct')) { $batteryHealth.health_pct } else { $null }
         cycle_count              = if ($batteryHealth.Contains('cycle_count')) { $batteryHealth.cycle_count } else { $null }
         requires_admin           = $batteryHealth.requires_admin
+        source                   = if ($batteryHealth.Contains('source')) { $batteryHealth.source } else { $null }
+        unavailable_reason       = if ($batteryHealth.Contains('unavailable_reason')) { $batteryHealth.unavailable_reason } else { $null }
     }
     gpu_codec_advisory = [ordered]@{
         av1_hw_decode  = $gpuCodec.av1_hw_decode
@@ -623,6 +561,7 @@ $snapshot = [ordered]@{
         wifi_power_warnings      = @($wifiPowerWarnings)
         wifi_crashes_7d          = $wifiCrashCount
         wifi_recoveries_7d       = $wifiRecoveryCount
+        wifi_self_recovered_7d   = ($wifiCrashCount -gt 0 -and $wifiRecoveryCount -ge $wifiCrashCount)
     }
     wifi_event_health = [ordered]@{
         window_hours             = $wifiEvent72h.window_hours

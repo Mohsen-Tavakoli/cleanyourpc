@@ -3,6 +3,9 @@ backups/
 snapshots/
 logs/
 *.plan.txt
+*plan*.txt
+/run-*.bat
+run-*-plan*.bat
 *scorecard*.html
 *report*.html
 __pycache__/

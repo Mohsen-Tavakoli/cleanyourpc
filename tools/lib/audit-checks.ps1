@@ -68,6 +68,10 @@ function Get-StorageSmartHealth {
             }
 
             $sizeGb = if ($d.Size) { [math]::Round($d.Size / 1GB, 1) } else { $null }
+            $diskReason = $null
+            if ($null -eq $wear -and $null -eq $rErr -and $null -eq $pHrs) {
+                $diskReason = if (-not $IsAdmin) { 'Run as Administrator to read SSD wear, temp & SMART counters.' } else { 'Controller/driver does not expose extended SMART counters via Windows Storage API.' }
+            }
             $disks += [ordered]@{
                 friendly_name      = if ($d.FriendlyName) { $d.FriendlyName.Trim() } else { 'Unknown Disk' }
                 media_type         = if ($d.MediaType) { "$($d.MediaType)" } else { 'Unspecified' }
@@ -79,6 +83,7 @@ function Get-StorageSmartHealth {
                 read_errors_total  = $rErr
                 write_errors_total = $wErr
                 power_on_hours     = $pHrs
+                unavailable_reason = $diskReason
             }
 
             $dLabel = if ($d.FriendlyName) { $d.FriendlyName.Trim() } else { 'Storage disk' }
@@ -112,6 +117,36 @@ function Get-StorageSmartHealth {
     }
 }
 
+function ConvertFrom-BatteryReportXml {
+    param([string]$XmlText)
+    if ([string]::IsNullOrWhiteSpace($XmlText)) { return $null }
+    try {
+        [xml]$doc = $XmlText
+        $bats = @($doc.BatteryReport.Batteries.Battery)
+        if ($bats.Count -eq 0) { return $null }
+        $design = 0
+        $full   = 0
+        $cycles = 0
+        $hasCyc = $false
+        foreach ($b in $bats) {
+            if (-not $b) { continue }
+            $dVal = 0; $fVal = 0; $cVal = 0
+            if ($b.DesignCapacity -and [int]::TryParse("$($b.DesignCapacity)".Trim(), [ref]$dVal) -and $dVal -gt 0) { $design += $dVal }
+            if ($b.FullChargeCapacity -and [int]::TryParse("$($b.FullChargeCapacity)".Trim(), [ref]$fVal) -and $fVal -gt 0) { $full += $fVal }
+            if ($b.CycleCount -and [int]::TryParse("$($b.CycleCount)".Trim(), [ref]$cVal) -and $cVal -gt 0) { $cycles += $cVal; $hasCyc = $true }
+        }
+        if ($design -gt 0 -and $full -gt 0) {
+            return [ordered]@{
+                design_capacity_mwh      = $design
+                full_charge_capacity_mwh = $full
+                health_pct               = [math]::Round((100.0 * $full / $design), 1)
+                cycle_count              = $(if ($hasCyc) { $cycles } else { $null })
+            }
+        }
+    } catch {}
+    return $null
+}
+
 function Get-LaptopBatteryHealth {
     param([bool]$IsAdmin)
     $traps = @()
@@ -122,19 +157,22 @@ function Get-LaptopBatteryHealth {
 
     if ($win32Bat.Count -eq 0) {
         return [ordered]@{
-            present        = $false
-            requires_admin = $false
-            traps          = @()
+            present            = $false
+            requires_admin     = $false
+            unavailable_reason = $null
+            source             = $null
+            traps              = @()
         }
     }
 
     $b0 = $win32Bat[0]
-    $chargePct = if ($null -ne $b0.EstimatedChargeRemaining) { [int]$b0.EstimatedChargeRemaining } else { $null }
-    $designMwh = $null
-    $fullMwh   = $null
-    $healthPct = $null
-    $cycleCnt  = $null
+    $chargePct  = if ($null -ne $b0.EstimatedChargeRemaining) { [int]$b0.EstimatedChargeRemaining } else { $null }
+    $designMwh  = $null
+    $fullMwh    = $null
+    $healthPct  = $null
+    $cycleCnt   = $null
     $needsAdmin = $false
+    $source     = $null
 
     try {
         $bStat = Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop | Select-Object -First 1
@@ -143,6 +181,7 @@ function Get-LaptopBatteryHealth {
             $designMwh = [int]$bStat.DesignedCapacity
             $fullMwh   = [int]$bFull.FullChargedCapacity
             $healthPct = [math]::Round((100.0 * $fullMwh / $designMwh), 1)
+            $source    = 'wmi'
         }
         try {
             $bCyc = Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount -ErrorAction Stop | Select-Object -First 1
@@ -154,8 +193,37 @@ function Get-LaptopBatteryHealth {
         if (-not $IsAdmin) { $needsAdmin = $true }
     }
 
-    if ($null -eq $healthPct -and -not $IsAdmin) {
-        $needsAdmin = $true
+    # Zero-dependency fallback for Surface / Modern Standby laptops where root\wmi battery classes return empty
+    if ($null -eq $healthPct) {
+        $tmpXml = Join-Path ([System.IO.Path]::GetTempPath()) ("cyp-bat-{0}.xml" -f ([guid]::NewGuid().ToString('N')))
+        try {
+            $null = powercfg /batteryreport /xml /output "$tmpXml" 2>$null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $tmpXml)) {
+                $xmlRaw = Get-Content -LiteralPath $tmpXml -Raw -Encoding UTF8 -ErrorAction Stop
+                $parsed = ConvertFrom-BatteryReportXml -XmlText $xmlRaw
+                if ($parsed) {
+                    $designMwh  = $parsed.design_capacity_mwh
+                    $fullMwh    = $parsed.full_charge_capacity_mwh
+                    $healthPct  = $parsed.health_pct
+                    if ($null -eq $cycleCnt -and $null -ne $parsed.cycle_count) { $cycleCnt = $parsed.cycle_count }
+                    $needsAdmin = $false
+                    $source     = 'powercfg-batteryreport'
+                }
+            }
+        } catch {
+        } finally {
+            if (Test-Path -LiteralPath $tmpXml) { Remove-Item -LiteralPath $tmpXml -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    $unavailReason = $null
+    if ($null -eq $healthPct) {
+        if (-not $IsAdmin) {
+            $needsAdmin = $true
+            $unavailReason = 'Run as Administrator to read design vs. full-charge mWh battery capacity.'
+        } else {
+            $unavailReason = 'Battery capacity counters are not exposed by this firmware/driver.'
+        }
     }
 
     if ($null -ne $healthPct -and $healthPct -lt 70.0) {
@@ -163,14 +231,16 @@ function Get-LaptopBatteryHealth {
     }
 
     return [ordered]@{
-        present                 = $true
-        charge_pct              = $chargePct
-        design_capacity_mwh     = $designMwh
+        present                  = $true
+        charge_pct               = $chargePct
+        design_capacity_mwh      = $designMwh
         full_charge_capacity_mwh = $fullMwh
-        health_pct              = $healthPct
-        cycle_count             = $cycleCnt
-        requires_admin          = $needsAdmin
-        traps                   = @($traps)
+        health_pct               = $healthPct
+        cycle_count              = $cycleCnt
+        requires_admin           = $needsAdmin
+        source                   = $source
+        unavailable_reason       = $unavailReason
+        traps                    = @($traps)
     }
 }
 
@@ -194,8 +264,8 @@ function Get-GpuCodecAdvisory {
     $av1CapableRegex = 'RTX\s*(30|40|50)\d{2}|RTX\s*A\d{3,4}|RTX\s*\d{4}\s*Ada|RX\s*(6[6-9]\d{2}|[789]\d{3})|Radeon\s*(660M|680M|740M|760M|780M|860M|880M|890M)|Intel\(R\)\s*Arc|Iris\(R\)\s*Xe|UHD\s*Graphics\s*7\d{2}|Adreno.*X1'
     # Ryzen 6000/7000/8000/9000 RDNA2/RDNA3 iGPUs also report as "AMD Radeon(TM) Graphics" and DO support AV1 HW decode
     $amdAv1CpuRegex  = 'Ryzen\s+[3579]\s+[6789]\d{3}|Ryzen\s+AI'
-    # Known pre-AV1 GPUs (hardware-decode VP9/H.264 on Pascal+/Vega+/Kaby+, except Maxwell GTX 970/980/980 Ti)
-    $preAv1Regex     = 'GTX\s*(9|10|16)\d{2}|RTX\s*20\d{2}|GT\s*1030|TITAN\s*X|RX\s*(4|5)\d{2}|RX\s*5\d{3}|RX\s*6[45]00|Vega|UHD\s*Graphics\s*6\d{2}|HD\s*Graphics'
+    # Known pre-AV1 GPUs (hardware-decode VP9/H.264 on Pascal+/Vega+/Kaby+/Ice Lake, except Maxwell GTX 970/980/980 Ti)
+    $preAv1Regex     = 'GTX\s*(9|10|16)\d{2}|RTX\s*20\d{2}|GT\s*1030|TITAN\s*X|RX\s*(4|5)\d{2}|RX\s*5\d{3}|RX\s*6[45]00|Vega|Iris\(R\)\s*Plus|UHD\s*Graphics\s*6\d{2}|HD\s*Graphics'
     $noVp9Regex      = 'GTX\s*9(70|80)|TITAN\s*X\b'
 
     $hasAv1Hw = $false
@@ -687,4 +757,206 @@ function Get-NvidiaGpuTraps {
     }
 
     return @($traps)
+}
+
+function Resolve-DriverHealthRecords {
+    <#
+    .SYNOPSIS
+        Classifies and deduplicates signed hardware drivers (filtering pre-1990 INF stub dates,
+        collapsing duplicate Chipset .inf packages, and adding Surface/OEM Windows Update guidance).
+    #>
+    param(
+        [AllowEmptyCollection()][array]$RawDrivers = @(),
+        [datetime]$Now = (Get-Date),
+        [bool]$IsSurfaceOem = $false
+    )
+
+    $hasAx200 = @($RawDrivers | Where-Object { $_.DeviceName -match 'AX200' }).Count -gt 0
+    $seenDriverKeys = @{}
+    $records = @()
+
+    foreach ($d in $RawDrivers) {
+        $dName  = if ($d.DeviceName) { $d.DeviceName.Trim() } else { '' }
+        $dClass = if ($d.DeviceClass) { $d.DeviceClass.Trim() } else { '' }
+        if (-not $dName) { continue }
+
+        $role = $null
+        if ($dClass -eq 'Display') {
+            $role = 'GPU'
+        } elseif ($dClass -eq 'Net') {
+            if ($dName -match 'WAN Miniport|Kernel Debug|Hyper-V|TAP-|VPN|Virtual|Bluetooth Device|Wi-Fi Direct|Loopback|Teredo|6to4|ISATAP|QoS') { continue }
+            if ($dName -match 'Wi-Fi|Wireless|802\.11|AX\d{3}|BE\d{3}|AC-\d+|Killer.*Wireless|Qualcomm.*Wireless|Atheros.*Wireless|Realtek.*88|MediaTek.*Wi-Fi') {
+                $role = 'Wi-Fi'
+            } else {
+                $role = 'Ethernet'
+            }
+        } elseif ($dClass -eq 'Bluetooth') {
+            if ($dName -notmatch 'Intel|Realtek|Qualcomm|MediaTek|Broadcom|Bluetooth Radio|Wireless Bluetooth|Adapter') { continue }
+            if ($dName -match 'Enumerator|Avrcp|RFCOMM|Protocol') { continue }
+            $role = 'Bluetooth'
+        } elseif ($dClass -eq 'System') {
+            if ($dName -match 'AMD GPIO|AMD SMBus|AMD I2C|AMD PSP|AMD PCI|Intel\(R\).*(Chipset|Management Engine|Serial IO|SMBus|LPC|Dynamic Tuning|Innovation Platform)') {
+                $role = 'Chipset'
+            }
+        } elseif ($dClass -in @('SCSIAdapter', 'HDC')) {
+            if ($dName -match 'NVMe|AHCI|RAID|Storage Spaces|AMD-RAID|Intel.*RST|VMD') {
+                $role = 'Storage'
+            }
+        }
+        if (-not $role) { continue }
+
+        $verStr = if ($d.DriverVersion) { "$($d.DriverVersion)".Trim() } else { 'unknown' }
+        $infStr = if ($d.InfName) { "$($d.InfName)".Trim().ToLowerInvariant() } else { '' }
+        $dedup = ("{0}|{1}|{2}" -f $role, $dName, $verStr).ToLowerInvariant()
+        if ($seenDriverKeys.ContainsKey($dedup)) { continue }
+        $seenDriverKeys[$dedup] = $true
+
+        $dtObj = $null
+        $dtStr = 'unknown'
+        if ($d.DriverDate) {
+            try {
+                $dtObj = [datetime]$d.DriverDate
+                $dtStr = $dtObj.ToString('yyyy-MM-dd')
+            } catch {
+                $dtStr = "$($d.DriverDate)"
+            }
+        }
+
+        $maxAgeCutoff = if ($role -eq 'GPU') { $Now.AddMonths(-18) } else { $Now.AddYears(-2) }
+        $status   = 'OK'
+        $guidance = ''
+        if ($dtStr -in @('2006-06-20', '2006-06-21') -and $verStr -like '10.0.*') {
+            $status = 'Inbox (Windows)'
+        } elseif ($dtObj -and $dtObj.Year -lt 1990) {
+            # Intel chipset INF stubs intentionally use 1968-07-17 (Intel founding date) or epoch placeholders
+            $status   = 'Stub (Chipset)'
+            $guidance = 'Vendor INF placeholder date (not an actual driver age).'
+        } elseif ($dtObj -and $dtObj -lt $maxAgeCutoff) {
+            if ($IsSurfaceOem) {
+                $status   = 'OEM-Managed (Windows Update)'
+                $guidance = 'Surface drivers ship via Windows Update (Optional Updates) / Surface Driver Pack — ignore date-only age if Windows Update is current.'
+            } else {
+                $status = if ($role -eq 'GPU') { 'AGING (>18m)' } else { 'AGING (>2y)' }
+            }
+        }
+
+        if ($role -eq 'GPU' -and $dName -match 'GTX\s*10[5678]0|GT\s*1030|TITAN X.*Pascal|TITAN Xp') {
+            $guidance = 'NVIDIA Pascal (GTX 10-series): R580 branch is the final Game Ready series; leave HAGS Off.'
+        } elseif ($role -eq 'Wi-Fi' -and $dName -match 'AX200') {
+            $guidance = 'Intel AX200 Wi-Fi: recommended final Wi-Fi branch is 24.20.2.1.'
+        } elseif ($role -eq 'Bluetooth' -and $hasAx200 -and $dName -match 'Intel.*Wireless Bluetooth') {
+            $guidance = 'Intel AX200 Bluetooth: 24.10.0.4 is the final EOL Bluetooth branch for AX200.'
+        } elseif (-not $guidance -and $status -like 'AGING*') {
+            $guidance = 'Back up drivers via tools\driver-backup.ps1 before updating from official vendor support.'
+        }
+
+        $records += [ordered]@{
+            role           = $role
+            device         = $dName
+            manufacturer   = if ($d.Manufacturer) { $d.Manufacturer.Trim() } else { 'Unknown' }
+            driver_version = $verStr
+            driver_date    = $dtStr
+            inf_name       = $infStr
+            status         = $status
+            guidance       = $guidance
+            device_count   = 1
+        }
+    }
+
+    # Collapse repeated Chipset sub-devices sharing the same INF + version (e.g., 5x Intel Dynamic Tuning or 4x Serial IO)
+    $finalRecords = @()
+    $chipsetGroups = @{}
+    foreach ($rec in $records) {
+        if ($rec.role -eq 'Chipset' -and $rec.inf_name) {
+            $gk = ("{0}|{1}|{2}" -f $rec.inf_name, $rec.driver_version, $rec.status).ToLowerInvariant()
+            if (-not $chipsetGroups.ContainsKey($gk)) {
+                $chipsetGroups[$gk] = [System.Collections.ArrayList]@()
+            }
+            [void]$chipsetGroups[$gk].Add($rec)
+        } else {
+            $finalRecords += $rec
+        }
+    }
+    foreach ($gk in $chipsetGroups.Keys) {
+        $grp = @($chipsetGroups[$gk])
+        if ($grp.Count -eq 1) {
+            $finalRecords += $grp[0]
+        } else {
+            $first = $grp[0]
+            $label = $first.device
+            if ($label -match 'Intel\(R\)\s+Dynamic Tuning') {
+                $label = 'Intel(R) Dynamic Tuning Framework'
+            } elseif ($label -match 'Intel\(R\)\s+Serial IO') {
+                $label = 'Intel(R) Serial IO Host Controllers'
+            }
+            $finalRecords += [ordered]@{
+                role           = $first.role
+                device         = ("{0} (x{1} devices)" -f $label, $grp.Count)
+                manufacturer   = $first.manufacturer
+                driver_version = $first.driver_version
+                driver_date    = $first.driver_date
+                inf_name       = $first.inf_name
+                status         = $first.status
+                guidance       = $first.guidance
+                device_count   = $grp.Count
+            }
+        }
+    }
+
+    return @($finalRecords | Sort-Object { $_.role }, { $_.device })
+}
+
+function ConvertFrom-NetshWlanInterfaces {
+    <#
+    .SYNOPSIS
+        Parses `netsh wlan show interfaces` output into connected state, signal %, channel, and band.
+    #>
+    param([AllowEmptyCollection()][string[]]$Lines = @())
+
+    $connected = $false
+    $signalPct = $null
+    $channel   = $null
+    $band      = $null
+
+    foreach ($ln in $Lines) {
+        if (-not $ln) { continue }
+        if ($ln -match '^\s*State\s*:\s*(.+)$') {
+            if ($matches[1].Trim() -ieq 'connected') { $connected = $true }
+        } elseif ($ln -match '^\s*Signal\s*:\s*(\d+)\s*%') {
+            $signalPct = [int]$matches[1]
+        } elseif ($ln -match '^\s*Channel\s*:\s*(\d+)') {
+            $channel = [int]$matches[1]
+        } elseif ($ln -match '^\s*Band\s*:\s*(.+)$') {
+            $band = $matches[1].Trim()
+        }
+    }
+
+    if (-not $band -and $null -ne $channel) {
+        $band = if ($channel -ge 36) { '5 GHz' } else { '2.4 GHz' }
+    }
+    $isHighBand = ($band -match '5\s*GHz|6\s*GHz') -or ($null -ne $channel -and $channel -ge 36)
+
+    return [ordered]@{
+        connected    = $connected
+        signal_pct   = $signalPct
+        channel      = $channel
+        band         = $band
+        is_high_band = [bool]$isHighBand
+    }
+}
+
+function Get-WifiLinkQuality {
+    try {
+        $raw = @(netsh wlan show interfaces 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $raw.Count -gt 0) {
+            return (ConvertFrom-NetshWlanInterfaces -Lines $raw)
+        }
+    } catch {}
+    return [ordered]@{
+        connected    = $false
+        signal_pct   = $null
+        channel      = $null
+        band         = $null
+        is_high_band = $false
+    }
 }

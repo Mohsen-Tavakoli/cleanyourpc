@@ -55,9 +55,14 @@ function Get-DriverBackupFolders {
 function Get-OemDriverPackages {
     param([string]$FilterScope = 'Core')
     $coreClasses = @('Display', 'Net', 'Bluetooth', 'System', 'HDC', 'SCSIAdapter', 'USB')
-    $allDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | Where-Object {
-        $_.InfName -match '^oem\d+\.inf$'
-    })
+    $allDrivers = @()
+    try {
+        $allDrivers = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object {
+            $_.InfName -match '^oem\d+\.inf$'
+        })
+    } catch {
+        throw ("Cannot query installed OEM drivers via CIM/WMI ({0}). Run this script in an elevated Administrator PowerShell (outside restricted sandboxes)." -f $_.Exception.Message)
+    }
     $selected = @()
     foreach ($d in $allDrivers) {
         if ($FilterScope -eq 'Core') {
@@ -91,7 +96,12 @@ Write-Host ("  Action: {0} | Scope: {1} | Admin: {2} | DryRun: {3}" -f $Action, 
 Write-Host ""
 
 if ($Action -eq 'List') {
-    $pkgs = Get-OemDriverPackages -FilterScope $Scope
+    try {
+        $pkgs = Get-OemDriverPackages -FilterScope $Scope
+    } catch {
+        Write-Host ("  [ERROR] {0}" -f $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
     $uniqueInfs = @($pkgs | Select-Object -ExpandProperty InfName -Unique)
     Write-Host ("--- Exportable OEM Driver Packages ({0} devices / {1} unique .inf packages) ---" -f $pkgs.Count, $uniqueInfs.Count) -ForegroundColor Yellow
     foreach ($p in $pkgs) {
@@ -122,7 +132,12 @@ if ($Action -eq 'List') {
 }
 
 if ($Action -eq 'Backup') {
-    $pkgs = Get-OemDriverPackages -FilterScope $Scope
+    try {
+        $pkgs = Get-OemDriverPackages -FilterScope $Scope
+    } catch {
+        Write-Host ("  [ERROR] {0}" -f $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
     $uniqueInfs = @($pkgs | Select-Object -ExpandProperty InfName -Unique)
     Write-Host ("Found {0} OEM driver package(s) across {1} device(s) for offline backup." -f $uniqueInfs.Count, $pkgs.Count) -ForegroundColor Cyan
 

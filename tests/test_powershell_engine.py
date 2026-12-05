@@ -281,6 +281,7 @@ class TestPowerShellEngine(unittest.TestCase):
                 "gpu_codec_advisory",
                 "cpu_telemetry",
                 "power_platform",
+                "degraded",
                 "process_summary",
                 "security_hygiene",
                 "warnings",
@@ -397,6 +398,32 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertEqual(man_res.returncode, 0, man_res.stderr)
             man_payload = json.loads(man_res.stdout)
             self.assertEqual(man_payload["counts"]["total"], 0, "Already-Manual catalog service must not fall back to disable")
+            self.assertEqual(man_payload["profile_summary"]["already_compliant"], 1)
+
+            # Verify per-line profile outcomes: already_compliant + not_found + unknown tweak
+            mixed_plan = Path(td) / "mixed.plan.txt"
+            mixed_plan.write_text(
+                "service:MapsBroker\nappx:CleanYourPC.NonExistentApp\ntweak:nonexistent-tweak-id\n",
+                encoding="utf-8",
+            )
+            mix_res = run_ps(
+                [
+                    "-File",
+                    str(TOOLS_DIR / "cleanyourpc.ps1"),
+                    "-FromSnapshot",
+                    str(snap_file),
+                    "-ProfilePath",
+                    str(mixed_plan),
+                    "-ApplyProfile",
+                    "-DryRun",
+                    "-Json",
+                ]
+            )
+            self.assertEqual(mix_res.returncode, 0, mix_res.stderr)
+            mix_payload = json.loads(mix_res.stdout)
+            self.assertEqual(mix_payload["profile_summary"]["planned"], 3)
+            self.assertEqual(mix_payload["profile_summary"]["already_compliant"], 1)
+            self.assertEqual(mix_payload["profile_summary"]["not_found"], 2)
 
             # -ApplyProfile -Json without -DryRun must fail fast rather than silently skipping apply
             bad_res = run_ps(
@@ -448,6 +475,106 @@ class TestPowerShellEngine(unittest.TestCase):
             res = run_ps(args)
             self.assertEqual(res.returncode, 0, f"{args} failed:\n{res.stderr}")
             self.assertIn(expected, res.stdout, f"Expected '{expected}' in output of {args}")
+
+    def test_v080_audit_helpers_batteryreport_iris_plus_drivers_wlan_and_json_array(self) -> None:
+        import json
+
+        checks_ps = TOOLS_DIR / "lib" / "audit-checks.ps1"
+        engine_ps = TOOLS_DIR / "lib" / "engine.ps1"
+        cmd = (
+            f". '{checks_ps}'; . '{engine_ps}'; "
+            "$xml = '<BatteryReport xmlns=\"http://schemas.microsoft.com/battery/2012\"><Batteries>"
+            "<Battery><DesignCapacity>45000</DesignCapacity><FullChargeCapacity>36000</FullChargeCapacity><CycleCount>120</CycleCount></Battery>"
+            "</Batteries></BatteryReport>'; "
+            "$bat = ConvertFrom-BatteryReportXml -XmlText $xml; "
+            "$codec = Get-GpuCodecAdvisory -GpuRecords @([ordered]@{ name='Intel(R) Iris(R) Plus Graphics' }) -CpuName 'Intel(R) Core(TM) i5-1035G7'; "
+            "$rawDrvs = @("
+            "  [PSCustomObject]@{ DeviceName='Intel(R) 495 Series LPC Controller'; DeviceClass='System'; Manufacturer='Intel'; DriverVersion='10.1.12.2'; DriverDate=[datetime]'1968-07-17'; InfName='oem94.inf' },"
+            "  [PSCustomObject]@{ DeviceName='Intel(R) Dynamic Tuning Manager'; DeviceClass='System'; Manufacturer='Intel'; DriverVersion='8.7.10802.26924'; DriverDate=[datetime]'2022-04-10'; InfName='oem105.inf' },"
+            "  [PSCustomObject]@{ DeviceName='Intel(R) Dynamic Tuning Battery Participant'; DeviceClass='System'; Manufacturer='Intel'; DriverVersion='8.7.10802.26924'; DriverDate=[datetime]'2022-04-10'; InfName='oem105.inf' },"
+            "  [PSCustomObject]@{ DeviceName='Intel(R) Dynamic Tuning Processor Participant'; DeviceClass='System'; Manufacturer='Intel'; DriverVersion='8.7.10802.26924'; DriverDate=[datetime]'2022-04-10'; InfName='oem105.inf' }"
+            "); "
+            "$drvs = Resolve-DriverHealthRecords -RawDrivers $rawDrvs -Now ([datetime]'2026-12-04') -IsSurfaceOem:$true; "
+            "$wlan = ConvertFrom-NetshWlanInterfaces -Lines @('    State                  : connected', '    Channel                : 48', '    Signal                 : 92%'); "
+            "$emptyArr = ConvertTo-JsonArrayString -Items @(); "
+            "$oneArr = ConvertTo-JsonArrayString -Items @([ordered]@{ a = 1 }); "
+            "[ordered]@{ bat=$bat; codec=$codec; drvs=$drvs; wlan=$wlan; empty_arr=$emptyArr; one_arr=$oneArr } | ConvertTo-Json -Depth 6 -Compress"
+        )
+        res = run_ps(["-Command", cmd])
+        self.assertEqual(res.returncode, 0, f"v0.8.0 helper test failed:\n{res.stderr}")
+        parsed = json.loads(res.stdout)
+        self.assertEqual(parsed["bat"]["health_pct"], 80.0)
+        self.assertEqual(parsed["bat"]["cycle_count"], 120)
+        self.assertIs(parsed["codec"]["av1_hw_decode"], False)
+        self.assertIs(parsed["codec"]["vp9_hw_decode"], True)
+        self.assertEqual(len(parsed["drvs"]), 2, f"Expected 1 stub + 1 grouped DTT row, got: {parsed['drvs']}")
+        statuses = {d["inf_name"]: d["status"] for d in parsed["drvs"]}
+        self.assertEqual(statuses["oem94.inf"], "Stub (Chipset)")
+        self.assertEqual(statuses["oem105.inf"], "OEM-Managed (Windows Update)")
+        dtt = [d for d in parsed["drvs"] if d["inf_name"] == "oem105.inf"][0]
+        self.assertEqual(dtt["device_count"], 3)
+        self.assertIn("x3 devices", dtt["device"])
+        self.assertTrue(parsed["wlan"]["connected"])
+        self.assertTrue(parsed["wlan"]["is_high_band"])
+        self.assertEqual(parsed["wlan"]["signal_pct"], 92)
+        self.assertEqual(parsed["empty_arr"], "[]")
+        self.assertEqual(json.loads(parsed["one_arr"]), [{"a": 1}])
+
+    def test_v080_compare_ps1_zero_python_modes_and_service_normalization(self) -> None:
+        import json
+
+        before = {
+            "schema_version": 4,
+            "metrics": {"ram_free_gb": 1.8, "c_free_gb": 7.07, "running_services": 131, "appx_count": 80, "startup_count": 3, "startup_disabled": 2},
+            "appx": ["Microsoft.M365Companions", "Microsoft.WindowsStore"],
+            "services": [
+                {"name": "AarSvc_41c40", "start_mode": "Manual", "state": "Stopped"},
+                {"name": "CDPUserSvc_41c40", "start_mode": "Auto", "state": "Running"},
+                {"name": "MapsBroker", "start_mode": "Auto", "state": "Running"},
+            ],
+            "tasks": [{"name": "Consolidator", "state": "Ready"}],
+            "startup": [{"name": "OneDrive", "enabled": True}, {"name": "OldApp", "enabled": False}],
+            "traps": ["Trap A", "Trap B"],
+        }
+        after = {
+            "schema_version": 4,
+            "metrics": {"ram_free_gb": 3.58, "c_free_gb": 37.97, "running_services": 119, "appx_count": 45, "startup_count": 2, "startup_disabled": 2},
+            "appx": ["Microsoft.WindowsStore"],
+            "services": [
+                {"name": "AarSvc_99ff1", "start_mode": "Manual", "state": "Running"},
+                {"name": "CDPUserSvc_99ff1", "start_mode": "Disabled", "state": "Stopped"},
+                {"name": "MapsBroker", "start_mode": "Manual", "state": "Stopped"},
+            ],
+            "tasks": [{"name": "Consolidator", "state": "Disabled"}],
+            "startup": [{"name": "OldApp", "enabled": False}],
+            "traps": ["Trap B"],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            bf = Path(td) / "before.json"
+            af = Path(td) / "after.json"
+            bf.write_text(json.dumps(before), encoding="utf-8")
+            af.write_text(json.dumps(after), encoding="utf-8")
+
+            js_res = run_ps(["-File", str(TOOLS_DIR / "compare.ps1"), "-Before", str(bf), "-After", str(af), "-Json"])
+            self.assertEqual(js_res.returncode, 0, js_res.stderr)
+            diff = json.loads(js_res.stdout)
+            self.assertEqual(diff["deltas"]["ram_free_gb"], 1.78)
+            self.assertEqual(diff["deltas"]["appx_count"], -35)
+            self.assertEqual(diff["removed_appx"], ["Microsoft.M365Companions"])
+            self.assertEqual(diff["disabled_services"], ["CDPUserSvc_<session>"])
+            self.assertEqual(diff["manual_services"], ["MapsBroker"])
+            self.assertEqual(diff["disabled_tasks"], ["Consolidator"])
+            self.assertEqual(diff["removed_startup"], ["OneDrive"])
+            self.assertEqual(diff["resolved_traps"], ["Trap A"])
+
+            md_res = run_ps(["-File", str(TOOLS_DIR / "compare.ps1"), "-Before", str(bf), "-After", str(af), "-Markdown"])
+            self.assertEqual(md_res.returncode, 0, md_res.stderr)
+            self.assertIn("| **Idle Free RAM** | `1.8 GB` | `3.58 GB` | **+1.78 GB** |", md_res.stdout)
+
+            txt_res = run_ps(["-File", str(TOOLS_DIR / "compare.ps1"), "-Before", str(bf), "-After", str(af)])
+            self.assertEqual(txt_res.returncode, 0, txt_res.stderr)
+            self.assertIn("Before vs. After Snapshot Comparison", txt_res.stdout)
+            self.assertIn("(+2 disabled in Task Manager)", txt_res.stdout)
 
 
 if __name__ == "__main__":
