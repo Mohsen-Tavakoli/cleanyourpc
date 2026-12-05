@@ -247,28 +247,54 @@ def render_html_report(
             c_parts.append(f"ACPI Thermal: <code>{_esc(cpu_tel['acpi_temp_c'])} °C</code>")
         telemetry_lines.append(f"<p><strong>Live CPU Telemetry:</strong> {' · '.join(c_parts)}</p>")
 
-    if isinstance(nv_smi, dict) and nv_smi.get("name"):
-        nv_parts: list[str] = [_esc(nv_smi["name"])]
-        if nv_smi.get("temp_c") is not None:
-            nv_parts.append(f"Temp: <code>{_esc(nv_smi['temp_c'])} °C</code>")
-        if nv_smi.get("fan_speed_pct") is not None:
-            nv_parts.append(f"Fan: <code>{_esc(nv_smi['fan_speed_pct'])}%</code>")
-        if nv_smi.get("utilization_pct") is not None:
-            ps_txt = f" ({_esc(nv_smi['pstate'])})" if nv_smi.get("pstate") else ""
-            nv_parts.append(f"Util: <code>{_esc(nv_smi['utilization_pct'])}%</code>{ps_txt}")
-        elif nv_smi.get("pstate"):
-            nv_parts.append(f"State: <code>{_esc(nv_smi['pstate'])}</code>")
-        if nv_smi.get("power_draw_w") is not None:
-            lim = nv_smi.get("power_limit_w")
-            if lim and str(lim).strip().upper() not in ("N/A", "[N/A]", "[NOT SUPPORTED]"):
-                nv_parts.append(f"Power: <code>{_esc(nv_smi['power_draw_w'])}W / {_esc(lim)}W</code>")
-            else:
-                nv_parts.append(f"Power: <code>{_esc(nv_smi['power_draw_w'])}W</code>")
-        if nv_smi.get("thermal_throttl"):
-            th_val = str(nv_smi["thermal_throttl"])
-            th_cls = "bad" if th_val.lower() == "active" else "ok"
-            nv_parts.append(f"Thermal Throttle: <span class='pill {th_cls}'>{_esc(th_val)}</span>")
-        telemetry_lines.append(f"<p><strong>NVIDIA GPU Telemetry:</strong> {' · '.join(nv_parts)}</p>")
+    def _clean_nv(val: Any) -> str | None:
+        if val is None:
+            return None
+        s = str(val).strip()
+        if not s or s.upper() in (
+            "N/A",
+            "[N/A]",
+            "NOT SUPPORTED",
+            "[NOT SUPPORTED]",
+            "UNKNOWN ERROR",
+            "[UNKNOWN ERROR]",
+            "INSUFFICIENT PERMISSIONS",
+            "[INSUFFICIENT PERMISSIONS]",
+        ):
+            return None
+        return s
+
+    if isinstance(nv_smi, dict):
+        nv_name = _clean_nv(nv_smi.get("name"))
+        if nv_name:
+            nv_parts: list[str] = [_esc(nv_name)]
+            nv_temp = _clean_nv(nv_smi.get("temp_c"))
+            nv_fan = _clean_nv(nv_smi.get("fan_speed_pct"))
+            nv_util = _clean_nv(nv_smi.get("utilization_pct"))
+            nv_pstate = _clean_nv(nv_smi.get("pstate"))
+            nv_pwr = _clean_nv(nv_smi.get("power_draw_w"))
+            nv_lim = _clean_nv(nv_smi.get("power_limit_w"))
+            nv_th = _clean_nv(nv_smi.get("thermal_throttl"))
+
+            if nv_temp is not None:
+                nv_parts.append(f"Temp: <code>{_esc(nv_temp)} °C</code>")
+            if nv_fan is not None:
+                nv_parts.append(f"Fan: <code>{_esc(nv_fan)}%</code>")
+            if nv_util is not None:
+                ps_txt = f" ({_esc(nv_pstate)})" if nv_pstate else ""
+                nv_parts.append(f"Util: <code>{_esc(nv_util)}%</code>{ps_txt}")
+            elif nv_pstate:
+                nv_parts.append(f"State: <code>{_esc(nv_pstate)}</code>")
+            if nv_pwr is not None:
+                if nv_lim is not None:
+                    nv_parts.append(f"Power: <code>{_esc(nv_pwr)}W / {_esc(nv_lim)}W</code>")
+                else:
+                    nv_parts.append(f"Power: <code>{_esc(nv_pwr)}W</code>")
+            if nv_th is not None:
+                th_low = nv_th.lower()
+                th_cls = "bad" if th_low == "active" else ("ok" if th_low == "not active" else "info")
+                nv_parts.append(f"Thermal Throttle: <span class='pill {th_cls}'>{_esc(nv_th)}</span>")
+            telemetry_lines.append(f"<p><strong>NVIDIA GPU Telemetry:</strong> {' · '.join(nv_parts)}</p>")
 
     telemetry_html = ""
     if telemetry_lines:

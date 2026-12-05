@@ -594,43 +594,58 @@ function Get-CpuLiveTelemetry {
 function ConvertFrom-NvidiaSmiLine {
     <#
     .SYNOPSIS
-        Parses an 8-column nvidia-smi CSV line (name, temp, fan, power draw, power limit, util, pstate, sw thermal throttle).
+        Parses a 7- or 8-column nvidia-smi CSV line (name, temp, fan, power draw, power limit, util, pstate[, sw thermal throttle]).
     #>
     param([string]$CsvLine)
 
     if ([string]::IsNullOrWhiteSpace($CsvLine)) { return $null }
     $parts = @($CsvLine -split ',\s*')
-    if ($parts.Count -lt 8) { return $null }
+    if ($parts.Count -lt 7) { return $null }
 
     function Convert-NvField {
         param([string]$Raw)
         if ($null -eq $Raw) { return $null }
         $t = $Raw.Trim()
-        if (-not $t -or $t -match '^\[?(N/A|Not Supported)\]?$') { return $null }
+        if (-not $t -or $t -match '^\[?(N/A|Not Supported|Unknown Error|Insufficient Permissions)\]?$') { return $null }
         return $t
     }
 
+    $gpuName = Convert-NvField -Raw $parts[0]
+    if (-not $gpuName) { return $null }
+
     return [ordered]@{
-        name            = $parts[0].Trim()
+        name            = $gpuName
         temp_c          = (Convert-NvField -Raw $parts[1])
         fan_speed_pct   = (Convert-NvField -Raw $parts[2])
         power_draw_w    = (Convert-NvField -Raw $parts[3])
         power_limit_w   = (Convert-NvField -Raw $parts[4])
         utilization_pct = (Convert-NvField -Raw $parts[5])
         pstate          = (Convert-NvField -Raw $parts[6])
-        thermal_throttl = (Convert-NvField -Raw $parts[7])
+        thermal_throttl = $(if ($parts.Count -ge 8) { Convert-NvField -Raw $parts[7] } else { $null })
     }
 }
 
 function Get-NvidiaGpuTelemetry {
     $nvSmi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
     if (-not $nvSmi) { return $null }
-    try {
-        $nvLine = (& $nvSmi.Source --query-gpu=name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate,clocks_throttle_reasons.sw_thermal_slowdown --format=csv,noheader,nounits 2>$null) | Select-Object -First 1
-        if ($nvLine) {
-            return (ConvertFrom-NvidiaSmiLine -CsvLine $nvLine)
-        }
-    } catch {}
+
+    # Prefer modern R535+ clocks_event_reasons, fall back to legacy clocks_throttle_reasons, then 7-column query
+    $queries = @(
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate,clocks_event_reasons.sw_thermal_slowdown',
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate,clocks_throttle_reasons.sw_thermal_slowdown',
+        'name,temperature.gpu,fan.speed,power.draw,power.limit,utilization.gpu,pstate'
+    )
+    foreach ($q in $queries) {
+        try {
+            $rawLines = @(& $nvSmi.Source "--query-gpu=$q" --format=csv,noheader,nounits 2>$null)
+            if ($LASTEXITCODE -ne 0) { continue }
+            $nvLine = $rawLines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+            if ($nvLine) {
+                $parsed = ConvertFrom-NvidiaSmiLine -CsvLine $nvLine
+                if ($parsed) { return $parsed }
+            }
+        } catch {}
+    }
     return $null
 }
 
@@ -639,33 +654,36 @@ function Get-NvidiaGpuTraps {
     $traps = @()
     if (-not $NvidiaTelemetry) { return @($traps) }
 
-    $gName = if ($NvidiaTelemetry.name) { $NvidiaTelemetry.name } else { 'NVIDIA GPU' }
-    $tempNum = $null
-    if ($null -ne $NvidiaTelemetry.temp_c) {
+    function Convert-InvariantDouble {
+        param($Val)
+        if ($null -eq $Val) { return $null }
         $parsed = 0.0
-        if ([double]::TryParse("$($NvidiaTelemetry.temp_c)", [ref]$parsed)) { $tempNum = $parsed }
-    }
-    $fanNum = $null
-    if ($null -ne $NvidiaTelemetry.fan_speed_pct) {
-        $parsed = 0.0
-        if ([double]::TryParse("$($NvidiaTelemetry.fan_speed_pct)", [ref]$parsed)) { $fanNum = $parsed }
-    }
-    $utilNum = $null
-    if ($null -ne $NvidiaTelemetry.utilization_pct) {
-        $parsed = 0.0
-        if ([double]::TryParse("$($NvidiaTelemetry.utilization_pct)", [ref]$parsed)) { $utilNum = $parsed }
+        if ([double]::TryParse("$Val".Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+            return $parsed
+        }
+        return $null
     }
 
-    if ($NvidiaTelemetry.thermal_throttl -and "$($NvidiaTelemetry.thermal_throttl)" -eq 'Active') {
-        $tLbl = if ($null -ne $tempNum) { " at $tempNum C" } else { '' }
+    $gName   = if ($NvidiaTelemetry.name) { $NvidiaTelemetry.name } else { 'NVIDIA GPU' }
+    $tempNum = Convert-InvariantDouble -Val $NvidiaTelemetry.temp_c
+    $fanNum  = Convert-InvariantDouble -Val $NvidiaTelemetry.fan_speed_pct
+    $utilNum = Convert-InvariantDouble -Val $NvidiaTelemetry.utilization_pct
+
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    $tempTxt = if ($null -ne $tempNum) { $tempNum.ToString($inv) } else { $null }
+    $fanTxt  = if ($null -ne $fanNum)  { $fanNum.ToString($inv) }  else { $null }
+    $utilTxt = if ($null -ne $utilNum) { $utilNum.ToString($inv) } else { $null }
+
+    if ($NvidiaTelemetry.thermal_throttl -and "$($NvidiaTelemetry.thermal_throttl)".Trim() -eq 'Active') {
+        $tLbl = if ($null -ne $tempTxt) { " at $tempTxt C" } else { '' }
         $traps += ("NVIDIA GPU thermal throttling is ACTIVE ({0}{1}). Check airflow, dust buildup, fan curve, or dried thermal paste." -f $gName, $tLbl)
     } elseif ($null -ne $tempNum -and $tempNum -ge 83) {
-        $traps += ("NVIDIA GPU temperature is elevated ({0} at {1} C). Check airflow, dust, or thermal paste (use HWiNFO64 to log temps & fan RPM)." -f $gName, $tempNum)
+        $traps += ("NVIDIA GPU temperature is elevated ({0} at {1} C). Check airflow, dust, or thermal paste (use HWiNFO64 to log temps & fan RPM)." -f $gName, $tempTxt)
     }
 
     if ($null -ne $fanNum -and $fanNum -ge 80 -and $null -ne $utilNum -and $utilNum -le 15) {
-        $tLbl = if ($null -ne $tempNum) { ", $tempNum C" } else { '' }
-        $traps += ("NVIDIA GPU fan is running high ({0}%) despite low GPU load ({1}%{2}). Check fan curve, dust buildup, or dried thermal paste." -f $fanNum, $utilNum, $tLbl)
+        $tLbl = if ($null -ne $tempTxt) { ", $tempTxt C" } else { '' }
+        $traps += ("NVIDIA GPU fan is running high ({0}%) despite low GPU load ({1}%{2}). Check fan curve, dust buildup, or dried thermal paste." -f $fanTxt, $utilTxt, $tLbl)
     }
 
     return @($traps)

@@ -296,11 +296,20 @@ class TestPowerShellEngine(unittest.TestCase):
             f". '{checks_ps}'; "
             "$desk = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1080, 58, 85, 50.10, 240.00, 3, P0, Not Active'; "
             "$deskTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $desk); "
-            "$lap = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1660 Ti, 86, [N/A], 65.00, [N/A], 98, P0, Active'; "
+            "$lap = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1660 Ti, 86, [N/A], 65.00, [Not Supported], 98, P0, Active'; "
             "$lapTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $lap); "
+            "$hot = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce RTX 3070, 84, 0, 120.50, 220.00, 0, P0'; "
+            "$hotTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $hot); "
+            "$bad = ConvertFrom-NvidiaSmiLine -CsvLine 'not-enough-columns, 1, 2'; "
+            "$origCult = [System.Threading.Thread]::CurrentThread.CurrentCulture; "
+            "try { "
+            "  [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('de-DE'); "
+            "  $deGpu = ConvertFrom-NvidiaSmiLine -CsvLine 'NVIDIA GeForce GTX 1080, 8.5, 40, 12.50, 240.00, 5, P8, Not Active'; "
+            "  $deTraps = @(Get-NvidiaGpuTraps -NvidiaTelemetry $deGpu); "
+            "} finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $origCult }; "
             "$fakeCpu = [PSCustomObject]@{ Name='Intel Core i7-7700K'; NumberOfCores=4; NumberOfLogicalProcessors=8; MaxClockSpeed=4200; CurrentClockSpeed=4200; LoadPercentage=14 }; "
             "$cpuTel = Get-CpuLiveTelemetry -CpuObj $fakeCpu; "
-            "$out = [ordered]@{ desk=$desk; desk_traps=$deskTraps; lap=$lap; lap_traps=$lapTraps; cpu=$cpuTel }; "
+            "$out = [ordered]@{ desk=$desk; desk_traps=$deskTraps; lap=$lap; lap_traps=$lapTraps; hot=$hot; hot_traps=$hotTraps; bad=$bad; de_traps=$deTraps; cpu=$cpuTel }; "
             "$out | ConvertTo-Json -Depth 5 -Compress"
         )
         res = run_ps(["-Command", cmd])
@@ -313,6 +322,12 @@ class TestPowerShellEngine(unittest.TestCase):
         self.assertIsNone(parsed["lap"]["fan_speed_pct"])
         self.assertIsNone(parsed["lap"]["power_limit_w"])
         self.assertTrue(any("thermal throttling is ACTIVE" in t for t in parsed["lap_traps"]), f"Got: {parsed['lap_traps']}")
+        self.assertEqual(parsed["hot"]["fan_speed_pct"], "0")
+        self.assertEqual(parsed["hot"]["utilization_pct"], "0")
+        self.assertIsNone(parsed["hot"]["thermal_throttl"])
+        self.assertTrue(any("temperature is elevated" in t for t in parsed["hot_traps"]), f"Got: {parsed['hot_traps']}")
+        self.assertIsNone(parsed["bad"])
+        self.assertEqual(parsed["de_traps"], [], "Comma-decimal locale must parse dot-decimal nvidia-smi temps accurately")
         self.assertEqual(parsed["cpu"]["name"], "Intel Core i7-7700K")
         self.assertEqual(parsed["cpu"]["base_clock_mhz"], 4200)
 

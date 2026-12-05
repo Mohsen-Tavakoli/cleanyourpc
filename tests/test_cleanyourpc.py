@@ -672,6 +672,30 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", html_single, "HTML report must escape untrusted strings")
         self.assertNotIn("<script>bad()</script>", html_single, "HTML report must escape trap strings")
 
+        # Legacy v2/v3 snapshot with raw [N/A] / [Not Supported] fields must strip placeholders cleanly
+        legacy_nv = json.loads(json.dumps(after))
+        legacy_nv.pop("cpu_telemetry", None)
+        legacy_nv["nvidia_smi"] = {
+            "name": "NVIDIA GeForce GTX 1660 Ti",
+            "temp_c": "[N/A]",
+            "power_draw_w": "[N/A]",
+            "power_limit_w": "[Not Supported]",
+            "thermal_throttl": "[Not Supported]",
+        }
+        legacy_html = cleanyourpc.render_html_report(legacy_nv)
+        self.assertIn("NVIDIA GeForce GTX 1660 Ti", legacy_html)
+        self.assertNotIn("[N/A]", legacy_html)
+        self.assertNotIn("[Not Supported]", legacy_html)
+
+        # Absent telemetry omits HWiNFO64 note; new NVIDIA trap scores -4 once
+        no_tel = json.loads(json.dumps(after))
+        no_tel.pop("cpu_telemetry", None)
+        no_tel.pop("nvidia_smi", None)
+        no_tel["traps"] = ["NVIDIA GPU fan is running high (85%) despite low GPU load (3%, 58 C)."]
+        self.assertNotIn("HWiNFO64", cleanyourpc.render_html_report(no_tel))
+        no_tel_score = cleanyourpc.compute_health_score(no_tel)
+        self.assertEqual(no_tel_score["score"], score_after["score"] - 4)
+
         with tempfile.TemporaryDirectory() as td:
             bf = Path(td) / "before.json"
             af = Path(td) / "after.json"
