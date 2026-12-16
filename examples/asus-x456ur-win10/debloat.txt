@@ -1,0 +1,85 @@
+# ASUS VivoBook X456UR — Windows 10 Education (Build 19045 / 22H2)
+# Active lines = disabled/removed/set-to-manual on this verified ASUS laptop.
+# Commented lines (# type:target # KEPT: reason) = intentionally kept.
+
+# --- Microsoft Consumer, Telemetry & Retired Apps (Appx) ---
+appx:Microsoft.549981C3F5F10                    # Retired Cortana Store app
+appx:Microsoft.BingSearch                       # Start Menu Bing web search package
+appx:Microsoft.BingWeather                      # MSN Weather app
+appx:Microsoft.GetHelp                          # Microsoft Get Help app
+appx:Microsoft.Getstarted                       # Microsoft Tips / Get Started
+appx:Microsoft.Messaging                        # Legacy SMS/Skype Messaging app
+appx:Microsoft.Microsoft3DViewer                # Retired 3D Viewer
+appx:Microsoft.MicrosoftSolitaireCollection     # Preinstalled Solitaire
+appx:Microsoft.MicrosoftStickyNotes             # Unused Sticky Notes
+appx:Microsoft.MixedReality.Portal              # Retired Mixed Reality Portal
+appx:Microsoft.Office.OneNote                   # Unused UWP OneNote app
+appx:Microsoft.OneConnect                       # Retired Mobile Plans (cellular/eSIM)
+appx:Microsoft.OutlookForWindows                # Unused New Outlook Store app
+appx:Microsoft.People                           # Legacy People contacts app
+appx:Microsoft.Print3D                          # Unused Print 3D app
+appx:Microsoft.SkypeApp                         # Unused Skype app
+appx:Microsoft.Wallet                           # Retired Microsoft Pay / Wallet
+appx:Microsoft.Windows.DevHome                  # Unused Windows Dev Home
+appx:Microsoft.WindowsFeedbackHub               # Feedback Hub surveys
+appx:Microsoft.YourPhone                        # Unused Phone Link
+appx:Microsoft.ZuneMusic                        # Unused Groove / Media Player
+appx:Microsoft.ZuneVideo                        # Unused Movies & TV
+appx:MSTeams                                    # Unused unified Teams Store app
+appx:microsoft.windowscommunicationsapps        # Legacy Mail & Calendar
+
+# --- Xbox / Game Bar Overlays (Optional — GameInput controllers kept!) ---
+appx:Microsoft.XboxApp                          # Legacy Xbox Console Companion
+appx:Microsoft.XboxGameOverlay                  # Unused Game Bar plugin
+appx:Microsoft.XboxGamingOverlay                # Unused Win+G overlay
+appx:Microsoft.XboxSpeechToTextOverlay          # Unused Xbox speech overlay
+
+# --- Services (Disabled or Set to Manual) ---
+service:AdobeARMservice                         # Adobe Acrobat background updater
+service:DiagTrack                               # Connected User Experiences and Telemetry
+service:MapsBroker                              # Downloaded Maps Manager (Set to Manual)
+service:RetailDemo                              # Unused Retail Demo service
+service:dmwappushservice                        # WAP Push telemetry routing
+
+# --- Scheduled Tasks ---
+task:Adobe Acrobat Update Task                  # Adobe Acrobat scheduled update check
+task:Consolidator                               # Windows CEIP telemetry task
+task:Microsoft Compatibility Appraiser          # CompatTelRunner idle disk/CPU spikes
+task:OneDrive*                                  # Unused OneDrive auto-start/update tasks
+task:ProgramDataUpdater                         # Application Experience telemetry
+task:UsbCeip                                    # USB CEIP telemetry task
+
+# --- Startup Entries ---
+startup:Adobe Acrobat Synchronizer              # Adobe startup synchronizer
+startup:Logitech Download Assistant             # Legacy Logitech startup nag updater
+startup:Wavesor SWUpdater                       # Bundled WaveBrowser PUP updater (uninstalled)
+
+# --- Universal Power, Privacy & Snappiness Tweaks ---
+tweak:disable-ac-usb-selective-suspend          # Prevent AC USB dropouts (classic S3 laptop)
+tweak:disable-activity-history                  # Disable Windows Activity History timeline
+tweak:disable-advertising-id                    # Disable Windows Advertising ID
+tweak:disable-bing-start-search                 # Local instant Start Menu search
+tweak:disable-delivery-opt-p2p                  # Disable Windows Update P2P upload seeding
+tweak:disable-edge-background-boost             # Stop Edge Startup Boost & prelaunch
+tweak:disable-fast-startup                      # Clean cold boots (Hibernation kept intact)
+tweak:disable-gamedvr                           # Disable background GameDVR capture
+tweak:disable-onedrive-sync-policy              # Disable OneDrive sync (never deletes files)
+tweak:disable-start-ads                         # Disable Start/Lockscreen tips & suggestions
+tweak:disable-sticky-keys-popup                 # Stop accidental 5x Shift Sticky Keys popup
+tweak:enable-hags                               # Hardware-Accelerated GPU Scheduling
+tweak:explorer-open-to-this-pc                  # Open File Explorer directly to This PC
+tweak:fix-ac-min-cpu                            # Lower AC Min CPU from 100% -> 5%
+tweak:fix-ac-pcie-aspm                          # Turn off AC PCIe Max Power Savings (2 -> 0)
+tweak:minimize-telemetry-policy                 # Minimum Windows diagnostic telemetry
+tweak:snappy-ui                                 # Snappier desktop animations & transparency off
+tweak:unhide-cpu-boost-mode                     # Expose Processor Performance Boost Mode
+
+# --- Intentionally Kept (ASUS/Conexant Audio, Touchpad, Wi-Fi, GPU, Security) ---
+# service:CxAudMsg                              # KEPT: Conexant SmartAudio hardware message service
+# service:SAService                             # KEPT: Conexant SmartAudio driver service
+# service:ICEsoundService                       # KEPT: ASUS SonicMaster / ICEpower audio driver
+# service:AtherosSvc                            # KEPT: Qualcomm/Atheros Wi-Fi driver service
+# service:esifsvc                               # KEPT: Intel Dynamic Tuning thermal/power service
+# service:NVDisplay.ContainerLocalSystem        # KEPT: NVIDIA Display driver container
+# task:ASUS Smart Gesture Launcher              # KEPT: ASUS touchpad gesture launcher
+# startup:AVGUI.exe                             # KEPT: Third-party antivirus tray launcher
