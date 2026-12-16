@@ -185,7 +185,7 @@ class TestCleanYourPCCatalogAndGuardrails(unittest.TestCase):
 
     def test_template_excluded_from_examples_consensus(self) -> None:
         _, total_profiles = cleanyourpc.load_examples_consensus()
-        self.assertEqual(total_profiles, 3, "Expected 3 verified profiles with examples/_template excluded")
+        self.assertEqual(total_profiles, 4, "Expected 4 verified profiles with examples/_template excluded")
 
 
 class TestCleanYourPCNegativeValidation(unittest.TestCase):
@@ -781,6 +781,104 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         self.assertIn("degraded", cleanyourpc.render_compare_markdown(deg_diff))
         self.assertIn("degraded", cleanyourpc.render_compare_text(deg_diff))
         self.assertIn("Degraded Snapshot:", cleanyourpc.render_html_report(before_deg, after))
+
+    def test_v081_asus_guardrails_thirdparty_catalog_and_profile(self) -> None:
+        rules = cleanyourpc.load_protected_rules()
+        for item_type, target in [
+            ("service", "CxAudMsg"),
+            ("service", "SAService"),
+            ("service", "ICEsoundService"),
+            ("task", "ASUS Smart Gesture Launcher"),
+            ("startup", "AVGUI.exe"),
+            ("startup", "AvastUI.exe"),
+            ("startup", "KasperskyUI"),
+            ("startup", "NortonSecurity"),
+            ("startup", "BitdefenderAgent"),
+            ("startup", "ESETGui"),
+            ("startup", "MalwarebytesTray"),
+        ]:
+            self.assertIsNotNone(
+                cleanyourpc.is_protected(item_type, target, rules),
+                f"Expected {item_type}:{target} to be hard-protected in v0.8.1",
+            )
+
+        cat_ids = {it["id"] for it in cleanyourpc.load_catalog_items()}
+        for expected in (
+            "service:NvTelemetryContainer",
+            "task:NvTmRep_CrashReport",
+            "startup:GoogleChromeAutoLaunch",
+            "startup:Adobe Acrobat Synchronizer",
+            "startup:Logitech Download Assistant",
+            "startup:Wavesor SWUpdater",
+            "task:WaveBrowser-AutoStart",
+            "task:WavesorSWUpdaterTaskUser",
+            "startup:Web Companion",
+        ):
+            self.assertIn(expected, cat_ids, f"Missing expected v0.8.1 catalog entry: {expected}")
+
+        # Negative collision checks: new catalog targets must not be blocked by protected.json
+        for item_type, target in [
+            ("service", "NvTelemetryContainer"),
+            ("task", "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}"),
+            ("startup", "GoogleChromeAutoLaunch_DB83E333949E4FF856C8EFAAAE838AFC"),
+            ("startup", "Adobe Acrobat Synchronizer"),
+            ("startup", "Logitech Download Assistant"),
+            ("startup", "Wavesor SWUpdater"),
+            ("task", "WaveBrowser-AutoStart"),
+            ("task", "WavesorSWUpdaterTaskUser<USER-SID>Core"),
+            ("startup", "Web Companion"),
+        ]:
+            self.assertIsNone(
+                cleanyourpc.is_protected(item_type, target, rules),
+                f"Unexpected protected collision for {item_type}:{target}",
+            )
+
+        # End-to-end matcher check on an ASUS-like snapshot
+        snap = {
+            "os": {"tag": "win10", "build": 19045},
+            "appx": [],
+            "services": [
+                {"name": "CxAudMsg", "start_mode": "Auto", "state": "Running"},
+                {"name": "SAService", "start_mode": "Auto", "state": "Running"},
+                {"name": "ICEsoundService", "start_mode": "Auto", "state": "Running"},
+                {"name": "NvTelemetryContainer", "start_mode": "Auto", "state": "Running"},
+                {"name": "NVDisplay.ContainerLocalSystem", "start_mode": "Auto", "state": "Running"},
+            ],
+            "tasks": [
+                {"name": "ASUS Smart Gesture Launcher", "path": "\\", "state": "Ready"},
+                {"name": "NvTmRep_CrashReport1_{B2FE1952}", "path": "\\", "state": "Ready"},
+                {"name": "WaveBrowser-AutoStart", "path": "\\Wavesor\\", "state": "Ready"},
+                {"name": "WavesorSWUpdaterTaskUser<USER-SID>Core", "path": "\\", "state": "Ready"},
+            ],
+            "startup": [
+                {"name": "AVGUI.exe", "scope": "HKLM", "enabled": True},
+                {"name": "Wavesor SWUpdater", "scope": "HKCU", "enabled": True},
+                {"name": "Logitech Download Assistant", "scope": "HKLM", "enabled": True},
+                {"name": "Adobe Acrobat Synchronizer", "scope": "HKCU", "enabled": True},
+                {"name": "GoogleChromeAutoLaunch_TEST123", "scope": "HKCU", "enabled": True},
+            ],
+        }
+        result = cleanyourpc.match_snapshot(snap, include_unknown=True)
+        matched_by_target = {m["target"]: m for m in result["matches"]}
+        for expected_target, expected_cat in [
+            ("NvTelemetryContainer", "Third-Party Telemetry"),
+            ("NvTmRep_CrashReport1_{B2FE1952}", "Third-Party Telemetry"),
+            ("Wavesor SWUpdater", "Bundled PUP & Adware"),
+            ("WaveBrowser-AutoStart", "Bundled PUP & Adware"),
+            ("WavesorSWUpdaterTaskUser<USER-SID>Core", "Bundled PUP & Adware"),
+            ("Logitech Download Assistant", "Third-Party Updaters"),
+            ("Adobe Acrobat Synchronizer", "Third-Party Updaters"),
+            ("GoogleChromeAutoLaunch_TEST123", "Third-Party Updaters"),
+        ]:
+            self.assertIn(expected_target, matched_by_target)
+            self.assertEqual(matched_by_target[expected_target]["category"], expected_cat)
+        for shielded in ("CxAudMsg", "SAService", "ICEsoundService", "ASUS Smart Gesture Launcher", "AVGUI.exe", "NVDisplay.ContainerLocalSystem"):
+            self.assertNotIn(shielded, matched_by_target, f"Protected item {shielded} leaked into matches!")
+
+        # Verified 4th PC profile exists
+        asus_dir = REPO_ROOT / "examples" / "asus-x456ur-win10"
+        self.assertTrue((asus_dir / "README.md").is_file())
+        self.assertTrue((asus_dir / "debloat.txt").is_file())
 
 
 if __name__ == "__main__":
