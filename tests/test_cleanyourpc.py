@@ -795,6 +795,7 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             ("startup", "NortonSecurity"),
             ("startup", "BitdefenderAgent"),
             ("startup", "ESETGui"),
+            ("startup", "egui"),
             ("startup", "MalwarebytesTray"),
         ]:
             self.assertIsNotNone(
@@ -816,17 +817,21 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
         ):
             self.assertIn(expected, cat_ids, f"Missing expected v0.8.1 catalog entry: {expected}")
 
-        # Negative collision checks: new catalog targets must not be blocked by protected.json
+        # Negative collision checks: new catalog targets & unrelated startups must not be blocked by protected.json
         for item_type, target in [
             ("service", "NvTelemetryContainer"),
             ("task", "NvTmRep_CrashReport1_{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}"),
-            ("startup", "GoogleChromeAutoLaunch_DB83E333949E4FF856C8EFAAAE838AFC"),
+            ("startup", "GoogleChromeAutoLaunch_0123456789ABCDEF0123456789ABCDEF"),
             ("startup", "Adobe Acrobat Synchronizer"),
+            ("startup", "Adobe Acrobat Synchronizer 2020"),
             ("startup", "Logitech Download Assistant"),
             ("startup", "Wavesor SWUpdater"),
             ("task", "WaveBrowser-AutoStart"),
             ("task", "WavesorSWUpdaterTaskUser<USER-SID>Core"),
             ("startup", "Web Companion"),
+            ("startup", "ColorPreset"),
+            ("startup", "AudioReset"),
+            ("startup", "LoadAvg"),
         ]:
             self.assertIsNone(
                 cleanyourpc.is_protected(item_type, target, rules),
@@ -852,10 +857,13 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             ],
             "startup": [
                 {"name": "AVGUI.exe", "scope": "HKLM", "enabled": True},
+                {"name": "egui", "scope": "HKLM", "enabled": True},
                 {"name": "Wavesor SWUpdater", "scope": "HKCU", "enabled": True},
+                {"name": "Web Companion", "scope": "HKCU", "enabled": True},
                 {"name": "Logitech Download Assistant", "scope": "HKLM", "enabled": True},
-                {"name": "Adobe Acrobat Synchronizer", "scope": "HKCU", "enabled": True},
-                {"name": "GoogleChromeAutoLaunch_TEST123", "scope": "HKCU", "enabled": True},
+                {"name": "Adobe Acrobat Synchronizer 2020", "scope": "HKCU", "enabled": True},
+                {"name": "GoogleChromeAutoLaunch_0123456789ABCDEF0123456789ABCDEF", "scope": "HKCU", "enabled": True},
+                {"name": "ColorPreset", "scope": "HKCU", "enabled": True},
             ],
         }
         result = cleanyourpc.match_snapshot(snap, include_unknown=True)
@@ -866,14 +874,34 @@ class TestCleanYourPCMatcherAndCLI(unittest.TestCase):
             ("Wavesor SWUpdater", "Bundled PUP & Adware"),
             ("WaveBrowser-AutoStart", "Bundled PUP & Adware"),
             ("WavesorSWUpdaterTaskUser<USER-SID>Core", "Bundled PUP & Adware"),
+            ("Web Companion", "Bundled PUP & Adware"),
             ("Logitech Download Assistant", "Third-Party Updaters"),
-            ("Adobe Acrobat Synchronizer", "Third-Party Updaters"),
-            ("GoogleChromeAutoLaunch_TEST123", "Third-Party Updaters"),
+            ("Adobe Acrobat Synchronizer 2020", "Third-Party Updaters"),
+            ("GoogleChromeAutoLaunch_0123456789ABCDEF0123456789ABCDEF", "Third-Party Updaters"),
+            ("ColorPreset", "Uncataloged Startup Entries (Review Carefully)"),
         ]:
             self.assertIn(expected_target, matched_by_target)
             self.assertEqual(matched_by_target[expected_target]["category"], expected_cat)
-        for shielded in ("CxAudMsg", "SAService", "ICEsoundService", "ASUS Smart Gesture Launcher", "AVGUI.exe", "NVDisplay.ContainerLocalSystem"):
+        for shielded in ("CxAudMsg", "SAService", "ICEsoundService", "ASUS Smart Gesture Launcher", "AVGUI.exe", "egui", "NVDisplay.ContainerLocalSystem"):
             self.assertNotIn(shielded, matched_by_target, f"Protected item {shielded} leaked into matches!")
+
+        # Multi-AV warning renders cleanly in HTML report without double deduction
+        multi_av_snap = {
+            "schema_version": 4,
+            "os": {"caption": "Windows 10", "build": 19045},
+            "hardware": {"vendor": "ASUSTeK", "model": "X456UR", "ram_gb": 11.7},
+            "metrics": {"ram_free_gb": 7.95, "c_free_gb": 34.59, "c_free_pct": 35.7, "running_services": 122, "appx_count": 30, "startup_count": 3},
+            "security_hygiene": {
+                "alert_count": 1,
+                "defender": {"active_antivirus": ["Kaspersky Security Cloud", "AVG Antivirus"], "third_party_av": True},
+                "defender_warnings": ["Multiple active antivirus products reported by Windows Security Center (Kaspersky Security Cloud, AVG Antivirus)."],
+            },
+            "traps": ["[SECURITY HYGIENE] Multiple active antivirus products reported by Windows Security Center (Kaspersky Security Cloud, AVG Antivirus)."],
+        }
+        multi_av_html = cleanyourpc.render_html_report(multi_av_snap)
+        self.assertIn("Multiple active antivirus products reported", multi_av_html)
+        multi_av_score = cleanyourpc.compute_health_score(multi_av_snap)
+        self.assertEqual(multi_av_score["score"], 90, f"Expected single -10 security deduction (no double-deduction): {multi_av_score}")
 
         # Verified 4th PC profile exists
         asus_dir = REPO_ROOT / "examples" / "asus-x456ur-win10"

@@ -398,11 +398,23 @@ function Get-MultiAntivirusWarning {
     <#
     .SYNOPSIS
         Returns a read-only hygiene warning when Windows Security Center reports 2+ active AV products.
+        Deduplicates case-insensitively and ignores passive Microsoft/Windows Defender when realtime protection is off.
     #>
     param(
-        [string[]]$ActiveAntivirusNames = @()
+        [object[]]$ActiveAntivirusNames = @(),
+        $DefenderRealtimeProtection = $null
     )
-    $clean = @($ActiveAntivirusNames | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() } | Select-Object -Unique)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $clean = @()
+    foreach ($entry in @($ActiveAntivirusNames)) {
+        if ($null -eq $entry) { continue }
+        $trimmed = "$entry".Trim()
+        if (-not $trimmed) { continue }
+        if ($DefenderRealtimeProtection -eq $false -and $trimmed -match 'Windows Defender|Microsoft Defender') { continue }
+        if ($seen.Add($trimmed)) {
+            $clean += $trimmed
+        }
+    }
     if ($clean.Count -ge 2) {
         return ("Multiple active antivirus products reported by Windows Security Center ({0}). Running two real-time AV engines degrades CPU/disk responsiveness, or one entry may be an orphaned WMI registration from a previous uninstall — review installed AV apps and run the vendor removal tool if needed." -f ($clean -join ', '))
     }
@@ -530,28 +542,26 @@ function Get-SecurityHygieneCheck {
 
     # 4. Active Antivirus & Windows Defender Health + Broad Exclusion Check
     $hasActiveThirdPartyAv = $false
+    $seenAv = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     try {
         $avProds = @(Get-CimInstance -Namespace root\SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
         foreach ($av in $avProds) {
             if (-not $av.displayName) { continue }
             $dName = $av.displayName.Trim()
-            # Bit 0x1000 in productState indicates the AV scanner is actively enabled (filters out expired/disabled AV entries)
-            $isEnabledAv = ($null -eq $av.productState) -or ((([int]$av.productState) -band 0x1000) -ne 0)
+            # Nibble 0xF000 == 0x1000 indicates active AV scanner (excludes Off 0x0000, Snoozed 0x2000, Expired 0x3000)
+            $isEnabledAv = ($null -eq $av.productState) -or ((([int]$av.productState) -band 0xF000) -eq 0x1000)
             if ($isEnabledAv) {
-                $activeAvNames += $dName
+                if ($seenAv.Add($dName)) {
+                    $activeAvNames += $dName
+                }
                 if ($dName -notmatch 'Windows Defender|Microsoft Defender') {
                     $hasActiveThirdPartyAv = $true
                 }
             }
         }
-        $activeAvNames = @($activeAvNames | Select-Object -Unique)
     } catch {}
 
     $hasThirdPartyAv = $hasActiveThirdPartyAv
-    $multiAvWarning = Get-MultiAntivirusWarning -ActiveAntivirusNames $activeAvNames
-    if ($multiAvWarning) {
-        $defenderWarnings += $multiAvWarning
-    }
     $defenderState = [ordered]@{
         active_antivirus    = @($activeAvNames)
         third_party_av      = $hasThirdPartyAv
@@ -574,6 +584,11 @@ function Get-SecurityHygieneCheck {
             }
         }
     } catch {}
+
+    $multiAvWarning = Get-MultiAntivirusWarning -ActiveAntivirusNames $activeAvNames -DefenderRealtimeProtection $defenderState.realtime_protection
+    if ($multiAvWarning) {
+        $defenderWarnings += $multiAvWarning
+    }
 
     try {
         $pref = Get-MpPreference -ErrorAction Stop
@@ -996,7 +1011,13 @@ function Format-AgingDriverTrap {
         [Parameter(Mandatory = $true)]
         $DriverRecord
     )
-    $guidance = if ($DriverRecord.guidance) { "$($DriverRecord.guidance)".Trim() } else { '' }
+    $rawGuidance = $null
+    if ($DriverRecord -is [System.Collections.IDictionary]) {
+        if ($DriverRecord.Contains('guidance')) { $rawGuidance = $DriverRecord['guidance'] }
+    } elseif ($null -ne $DriverRecord.PSObject.Properties['guidance']) {
+        $rawGuidance = $DriverRecord.guidance
+    }
+    $guidance = if ($null -ne $rawGuidance) { "$rawGuidance".Trim() } else { '' }
     if ($guidance -match 'driver-backup\.ps1') {
         $tail = $guidance
     } elseif ($guidance) {

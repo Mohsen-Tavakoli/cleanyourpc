@@ -114,9 +114,10 @@
     { "type": "startup", "pattern": "*Bitdefender*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
     { "type": "startup", "pattern": "*Kaspersky*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
     { "type": "startup", "pattern": "*Malwarebytes*", "reason": "Third-party security software tray/UI launcher — never touched by CleanYourPC." },
-    { "type": "startup", "pattern": "*ESET*", "reason": "Third-party security software tray/UI launcher — never touched by CleanYourPC." },
-    { "type": "startup", "pattern": "*Avast*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
-    { "type": "startup", "pattern": "*AVG*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "ESET*", "reason": "Third-party security software tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "egui", "reason": "ESET Security GUI tray launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "Avast*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "AVG*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
     { "type": "startup", "pattern": "RtkAud*", "reason": "Realtek Audio background service launcher." },
     { "type": "startup", "pattern": "RTHDVCPL*", "reason": "Realtek HD Audio Manager tray launcher." },
     { "type": "startup", "pattern": "HPSEU_Host_Launcher", "reason": "HP System Event Utility Fn-key launcher." }

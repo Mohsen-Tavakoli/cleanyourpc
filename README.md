@@ -37,9 +37,9 @@ Windows 10 and 11 ship with preinstalled Store apps, background telemetry tasks 
 | **1. Audit** | Scans your live PC read-only (Appx apps, services, scheduled tasks, startup entries, OEM AC power settings, HDMI refresh caps, and classic Win32 trialware). |
 | **2. Review 1-by-1** | Shows every detected item in plain English (`Safe` first, then `Optional`). Press **`[I]`** on any item for an offline Info Card explaining what it is, whether it affects Wi-Fi/USB/apps, and how to undo it. |
 | **3. Back up** | Saves your exact pre-change services, scheduled tasks, startup keys, registry values, and AC power settings to `backups/backup-<timestamp>/` (plus an optional Windows System Restore Point). |
-| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `111` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
+| **4. Apply or Restore** | Applies only what you explicitly selected — double-checking `112` hard-blocked guardrails — and gives you a 1-command rollback via [`tools/restore.ps1`](tools/restore.ps1). |
 
-**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 111 hard-blocked guardrails, and a 1-command restore if you change your mind.**
+**No internet required, no `irm | iex` remote pipe, no compiled `.exe`, 112 hard-blocked guardrails, and a 1-command restore if you change your mind.**
 
 ---
 
@@ -60,7 +60,7 @@ Works on stock Windows 10 & 11 PowerShell 5.1 — copy the folder onto a USB dri
 
 - **`[1]` Interactive 1-by-1 Preview (Dry-Run)** — safe rehearsal; changes **nothing** (with optional save-plan or direct apply handoff so you don't re-scan twice).
 - **`[2]` Interactive 1-by-1 Clean & Tune** — review bloat, telemetry tasks, `Automatic → Manual` services, and `26` universal tweaks 1-by-1 (`[D]isable / [K]eep / [I]nfo / [A]ll Safe / [S]kip / [H]elp / [Q]uit`).
-- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `111` protected rules).
+- **`[3]` Deep Discovery Mode** — also inspects uncataloged Store apps & Startup entries on *any* PC brand (still shielding all `112` protected rules).
 - **`[4]` Read-Only PC Audit & Health Report** — saves a sanitized offline snapshot (`schema_version: 4`): live CPU & NVIDIA GPU fan/util/P-state telemetry, SSD/NVMe SMART & laptop battery wear (with `powercfg /batteryreport` fallback), offline GPU AV1 hardware-decode advisory, Modern Standby (S0ix) detection, grouped Driver Health table with Surface/OEM guidance, 72h Wi-Fi reset events, Task Manager top RAM/CPU, read-only Security Hygiene anomaly check, USB/NDIS/low-disk traps, Hz mismatch, and Win32 trialware.
 - **`[5]` Restore From Backup** — restore latest backup or **all sessions** back to Day 0 (including USB/Wi-Fi & Win11 DoH backups).
 - **`[6]` CPU Boost Mode Switcher** — switch AC CPU boost (`Efficient Aggressive` / `Disabled` / `Aggressive`) natively with zero third-party drivers.
@@ -134,7 +134,7 @@ WHAT DO THE SAFETY TIERS MEAN?
 
 ## Safety guardrails
 
-CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`111` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
+CleanYourPC enforces **[`catalog/protected.json`](catalog/protected.json)** (`112` hard-blocked rules) twice — once during scanning and again right before applying any change. Even if a profile explicitly lists them, CleanYourPC **refuses** to touch:
 
 - **Core Windows OS, Store, Media Codecs & Utilities:** `Microsoft.WindowsStore`, `WinAppRuntime`, `Winget.Source`, `HEVC`/`HEIF`/`AVC`/`VP9`/`AV1` codecs, Edge WebView, Terminal, Calculator, Notepad, Snipping Tool, Paint, Photos, Camera.
 - **Windows Defender & Third-Party Antivirus (Services & Startups):** `WinDefend`, `SecurityHealthService`, `Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`.

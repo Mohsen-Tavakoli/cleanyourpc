@@ -18,7 +18,7 @@ function Get-CleanYourPCVersion {
     if (Test-Path $versionFile) {
         return (Get-Content $versionFile -Raw).Trim()
     }
-    return '0.8.0'
+    return '0.8.1'
 }
 
 function Test-IsAdministrator {

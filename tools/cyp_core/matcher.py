@@ -153,7 +153,6 @@ def match_snapshot(
                     "bitdefender",
                     "kaspersky",
                     "defender",
-                    "eset",
                     "malwarebytes",
                 )
             ):

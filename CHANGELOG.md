@@ -10,7 +10,7 @@ All notable changes to **CleanYourPC** are documented in this file.
 
 ### Added
 - **Expanded ASUS/Conexant Hardware & Third-Party AV Startup Guardrails (`#25`):**
-  - Expanded `catalog/protected.json` (`111` rules): hard-protected Conexant SmartAudio (`CxAudMsg`, `SAService`), ASUS SonicMaster/ICEpower (`ICEsoundService`), ASUS touchpad gestures (`ASUS Smart Gesture Launcher`), and third-party antivirus startup tray launchers (`*AVG*`, `*Avast*`, `*Kaspersky*`, `*Norton*`, `*Bitdefender*`, `*ESET*`, `*Malwarebytes*`).
+  - Expanded `catalog/protected.json` (`112` rules): hard-protected Conexant SmartAudio (`CxAudMsg`, `SAService`), ASUS SonicMaster/ICEpower (`ICEsoundService`), ASUS touchpad gestures (`ASUS Smart Gesture Launcher`), and third-party antivirus startup tray launchers (`AVG*`, `Avast*`, `*Kaspersky*`, `*Norton*`, `*Bitdefender*`, `ESET*`, `egui`, `*Malwarebytes*`).
 - **Expanded Third-Party Telemetry, Startup Bloat & Bundled PUP Catalog (`#26`):**
   - Expanded `catalog/oems/thirdparty.json` (`148` catalog items): added `service:NvTelemetryContainer`, `task:NvTmRep_CrashReport*`, `startup:GoogleChromeAutoLaunch*`, `startup:Adobe Acrobat Synchronizer`, `startup:Logitech Download Assistant`, and bundled PUP/adware entries (`startup:Wavesor SWUpdater`, `task:WaveBrowser-AutoStart`, `task:WavesorSWUpdaterTaskUser*`, `startup:Web Companion`).
 - **Dual-AV / Orphaned Antivirus Security Hygiene Warning (`#27`):**

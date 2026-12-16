@@ -245,7 +245,7 @@
     {
       "id": "startup:Adobe Acrobat Synchronizer",
       "type": "startup",
-      "pattern": "Adobe Acrobat Synchronizer",
+      "pattern": "Adobe Acrobat Synchronizer*",
       "name": "Adobe Acrobat Startup Synchronizer",
       "category": "Third-Party Updaters",
       "tier": "safe",
@@ -310,7 +310,7 @@
       "category": "Bundled PUP & Adware",
       "tier": "safe",
       "os": ["win10", "win11"],
-      "description": "Startup launcher for Lavasoft Web Companion, a commonly bundled browser-hijacking PUP.",
+      "description": "Startup launcher for Lavasoft Web Companion, a commonly bundled PUP (often modifies browser search/homepage settings).",
       "impact": "Safe to disable; uninstall Web Companion from Settings -> Apps if still installed.",
       "needs_admin": false
     }
