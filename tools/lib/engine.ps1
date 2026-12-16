@@ -558,7 +558,7 @@ function Find-ActionableItems {
         foreach ($st in $installedStartup) {
             if ($catalogMatchedStartup.ContainsKey($st.Name.ToLower())) { continue }
             if (Test-IsProtected -Type 'startup' -TargetName $st.Name -ProtectedRules $ProtectedRules) { continue }
-            if ($st.Name -match 'SecurityHealth|RtkAud|Norton|Bitdefender|Kaspersky|Defender|ESET|Malwarebytes') { continue }
+            if ($st.Name -match 'SecurityHealth|RtkAud|Norton|Bitdefender|Kaspersky|Defender|Malwarebytes') { continue }
 
             $detected += [PSCustomObject]@{
                 Type        = 'startup'

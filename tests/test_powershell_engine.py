@@ -577,6 +577,46 @@ class TestPowerShellEngine(unittest.TestCase):
             self.assertIn("Before vs. After Snapshot Comparison", txt_res.stdout)
             self.assertIn("(+2 disabled in Task Manager)", txt_res.stdout)
 
+    def test_v081_aging_driver_trap_no_duplicate_and_multi_av_warning(self) -> None:
+        import json
+
+        common_ps1 = str(TOOLS_DIR / "lib" / "common.ps1").replace("'", "''")
+        checks_ps1 = str(TOOLS_DIR / "lib" / "audit-checks.ps1").replace("'", "''")
+        cmd = (
+            f". '{common_ps1}'; . '{checks_ps1}'; "
+            "Set-StrictMode -Version Latest; "
+            "$tGeneric = Format-AgingDriverTrap -DriverRecord ([ordered]@{ role='Wi-Fi'; device='Qualcomm Atheros AR956x'; driver_version='10.0.3.463'; driver_date='2020-12-16'; guidance='Back up drivers via tools\\driver-backup.ps1 before updating from official vendor support.' }); "
+            "$tCustom  = Format-AgingDriverTrap -DriverRecord ([ordered]@{ role='Bluetooth'; device='Intel Wireless Bluetooth'; driver_version='22.0.0.1'; driver_date='2020-01-01'; guidance='Intel AX200 Bluetooth: 24.10.0.4 is the final EOL Bluetooth branch for AX200.' }); "
+            "$tEmpty   = Format-AgingDriverTrap -DriverRecord ([ordered]@{ role='Chipset'; device='Intel SMBUS'; driver_version='10.1.1.38'; driver_date='2016-10-02'; guidance='' }); "
+            "$tMissing = Format-AgingDriverTrap -DriverRecord ([PSCustomObject]@{ role='Chipset'; device='Intel Serial IO'; driver_version='30.100.1816.3'; driver_date='2018-04-18' }); "
+            "$avZero   = Get-MultiAntivirusWarning -ActiveAntivirusNames @(); "
+            "$avNull   = Get-MultiAntivirusWarning -ActiveAntivirusNames @($null, '   ', 'Windows Defender'); "
+            "$avOne    = Get-MultiAntivirusWarning -ActiveAntivirusNames @('Windows Defender'); "
+            "$avDup    = Get-MultiAntivirusWarning -ActiveAntivirusNames @('AVG Antivirus', 'avg antivirus'); "
+            "$avPass   = Get-MultiAntivirusWarning -ActiveAntivirusNames @('Windows Defender', 'AVG Antivirus') -DefenderRealtimeProtection $false; "
+            "$avDual   = Get-MultiAntivirusWarning -ActiveAntivirusNames @('Kaspersky Security Cloud', 'AVG Antivirus') -DefenderRealtimeProtection $false; "
+            "[ordered]@{ tGeneric=$tGeneric; tCustom=$tCustom; tEmpty=$tEmpty; tMissing=$tMissing; avZero=$avZero; avNull=$avNull; avOne=$avOne; avDup=$avDup; avPass=$avPass; avDual=$avDual } | ConvertTo-Json -Compress"
+        )
+        res = run_ps(["-Command", cmd])
+        self.assertEqual(res.returncode, 0, f"v0.8.1 audit-checks test failed:\n{res.stderr}")
+        parsed = json.loads(res.stdout.strip())
+
+        self.assertEqual(parsed["tGeneric"].count("driver-backup.ps1"), 1, f"Duplicate backup sentence: {parsed['tGeneric']}")
+        self.assertIn("official vendor support", parsed["tGeneric"])
+        self.assertEqual(parsed["tCustom"].count("driver-backup.ps1"), 1)
+        self.assertIn("24.10.0.4", parsed["tCustom"])
+        self.assertEqual(parsed["tEmpty"].count("driver-backup.ps1"), 1)
+        self.assertEqual(parsed["tMissing"].count("driver-backup.ps1"), 1)
+
+        self.assertIsNone(parsed["avZero"])
+        self.assertIsNone(parsed["avNull"])
+        self.assertIsNone(parsed["avOne"])
+        self.assertIsNone(parsed["avDup"])
+        self.assertIsNone(parsed["avPass"])
+        self.assertIsNotNone(parsed["avDual"])
+        self.assertIn("Kaspersky Security Cloud", parsed["avDual"])
+        self.assertIn("AVG Antivirus", parsed["avDual"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,7 @@ If this repo is not cloned yet, clone it first so `catalog/protected.json`, `cat
   - Core Windows OS, Microsoft Store, codecs, Windows Terminal, Calculator, Notepad, Snipping Tool, Photos, Paint.
   - Windows Defender or any third-party antivirus (`Norton`, `Bitdefender`, `Kaspersky`, `Malwarebytes`, `ESET`, `Avast`, `AVG`).
   - Controller drivers: `GameInputRedistService`, `GameInputSvc`, and `XboxService` (Microsoft GameInput support — NOT Xbox app bloat!).
-  - Multi-vendor hardware/fan/thermal/audio/Fn/biometric bridges (`AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSystemEventUtility`, `SurfaceService`, `ipfsvc`, `dptftcs`, `esifsvc`, `IntelAudioService`, `WbioSrvc`, `BDESVC`, `PenService*`, `RtkAudioUniversalService`, `DolbyDAXAPI`, `DtsApo4Service`, `NVDisplay.ContainerLocalSystem`, `AMD External Events Utility`).
+  - Multi-vendor hardware/fan/thermal/audio/Fn/biometric bridges (`AsusSystemControlInterface*`, `LenovoFnAndFunctionKeys`, `LITSSVC`, `DellPowerManager*`, `HPOmenCap`, `HPAudioSwitch`, `HPSystemEventUtility`, `SurfaceService`, `ipfsvc`, `dptftcs`, `esifsvc`, `IntelAudioService`, `WbioSrvc`, `BDESVC`, `PenService*`, `RtkAudioUniversalService`, `CxAudMsg`, `SAService`, `ICEsoundService`, `ASUS Smart Gesture Launcher`, `DolbyDAXAPI`, `DtsApo4Service`, `NVDisplay.ContainerLocalSystem`, `AMD External Events Utility`).
   - User data folders (never delete `C:\Users\<user>\OneDrive` files) or Windows Hibernation.
 - **Read-Only Security Hygiene:** If `security_hygiene.alert_count > 0`, report findings clearly to the user — never auto-kill processes and remind the user it does not replace dedicated antivirus.
 

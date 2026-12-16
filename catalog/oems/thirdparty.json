@@ -205,6 +205,114 @@
       "description": "Background timer tasks checking for Opera browser updates (including Opera Assistant) even when Opera is closed.",
       "impact": "Opera still checks for updates when you open the browser.",
       "needs_admin": false
+    },
+    {
+      "id": "service:NvTelemetryContainer",
+      "type": "service",
+      "pattern": "NvTelemetryContainer",
+      "name": "NVIDIA Telemetry Container Service",
+      "category": "Third-Party Telemetry",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Legacy NVIDIA background service that uploads hardware and driver usage telemetry.",
+      "impact": "Safe to disable; NVIDIA Display Container (NVDisplay.ContainerLocalSystem) and GPU drivers remain protected and unaffected.",
+      "needs_admin": true
+    },
+    {
+      "id": "task:NvTmRep_CrashReport",
+      "type": "task",
+      "pattern": "NvTmRep_CrashReport*",
+      "name": "NVIDIA Crash & Telemetry Reporter Tasks",
+      "category": "Third-Party Telemetry",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled tasks bundled with legacy NVIDIA drivers to upload telemetry and crash reports.",
+      "impact": "Safe to disable; GPU rendering and NVIDIA Control Panel are unaffected.",
+      "needs_admin": true
+    },
+    {
+      "id": "startup:GoogleChromeAutoLaunch",
+      "type": "startup",
+      "pattern": "GoogleChromeAutoLaunch*",
+      "name": "Google Chrome Background Auto-Launch",
+      "category": "Third-Party Updaters",
+      "tier": "optional",
+      "os": ["win10", "win11"],
+      "description": "Pre-launches Google Chrome processes silently at Windows sign-in.",
+      "impact": "Removing stops Chrome from consuming idle RAM at boot; Chrome still opens normally whenever you click it.",
+      "needs_admin": false
+    },
+    {
+      "id": "startup:Adobe Acrobat Synchronizer",
+      "type": "startup",
+      "pattern": "Adobe Acrobat Synchronizer*",
+      "name": "Adobe Acrobat Startup Synchronizer",
+      "category": "Third-Party Updaters",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Background helper that launches at sign-in to sync Adobe Document Cloud preferences.",
+      "impact": "Acrobat Reader continues opening and printing PDFs normally.",
+      "needs_admin": false
+    },
+    {
+      "id": "startup:Logitech Download Assistant",
+      "type": "startup",
+      "pattern": "Logitech Download Assistant",
+      "name": "Logitech Download Assistant Startup",
+      "category": "Third-Party Updaters",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Legacy Logitech startup nag utility that prompts to download optional Logitech software.",
+      "impact": "Safe to disable; Logitech USB receivers, mice, and keyboards continue working normally.",
+      "needs_admin": true
+    },
+    {
+      "id": "startup:Wavesor SWUpdater",
+      "type": "startup",
+      "pattern": "Wavesor SWUpdater",
+      "name": "WaveBrowser / Wavesor PUP Updater Startup",
+      "category": "Bundled PUP & Adware",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Auto-updater for WaveBrowser (Wavesor Software), a commonly bundled Chromium PUP/adware browser.",
+      "impact": "Stops the PUP updater at sign-in; also uninstall WaveBrowser from Settings -> Apps if you did not intentionally install it.",
+      "needs_admin": false
+    },
+    {
+      "id": "task:WaveBrowser-AutoStart",
+      "type": "task",
+      "pattern": "WaveBrowser-AutoStart",
+      "name": "WaveBrowser PUP Auto-Start Scheduled Task",
+      "category": "Bundled PUP & Adware",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Scheduled task that silently launches WaveBrowser (Wavesor Software) at sign-in.",
+      "impact": "Safe to disable; uninstall WaveBrowser from Settings -> Apps for complete removal.",
+      "needs_admin": false
+    },
+    {
+      "id": "task:WavesorSWUpdaterTaskUser",
+      "type": "task",
+      "pattern": "WavesorSWUpdaterTaskUser*",
+      "name": "Wavesor / WaveBrowser PUP Scheduled Updater Tasks",
+      "category": "Bundled PUP & Adware",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Background scheduled tasks that auto-update WaveBrowser (Wavesor Software).",
+      "impact": "Safe to disable; uninstall WaveBrowser from Settings -> Apps for complete removal.",
+      "needs_admin": false
+    },
+    {
+      "id": "startup:Web Companion",
+      "type": "startup",
+      "pattern": "Web Companion",
+      "name": "Lavasoft Ad-Aware Web Companion PUP Startup",
+      "category": "Bundled PUP & Adware",
+      "tier": "safe",
+      "os": ["win10", "win11"],
+      "description": "Startup launcher for Lavasoft Web Companion, a commonly bundled PUP (often modifies browser search/homepage settings).",
+      "impact": "Safe to disable; uninstall Web Companion from Settings -> Apps if still installed.",
+      "needs_admin": false
     }
   ]
 }

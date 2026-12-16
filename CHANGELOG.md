@@ -2,6 +2,22 @@
 
 All notable changes to **CleanYourPC** are documented in this file.
 
+## [0.8.1] — 2026-12-15
+
+### Fixed
+- **Duplicate Driver-Backup Sentence in Aging Driver Traps (`#24`):**
+  - Added `Format-AgingDriverTrap` (`tools/lib/audit-checks.ps1`) and updated `tools/audit.ps1` so aging Wi-Fi, Bluetooth, and Chipset driver traps no longer repeat `Back up drivers first via tools\driver-backup.ps1 before updating.` when `$dr.guidance` already references `driver-backup.ps1`.
+
+### Added
+- **Expanded ASUS/Conexant Hardware & Third-Party AV Startup Guardrails (`#25`):**
+  - Expanded `catalog/protected.json` (`112` rules): hard-protected Conexant SmartAudio (`CxAudMsg`, `SAService`), ASUS SonicMaster/ICEpower (`ICEsoundService`), ASUS touchpad gestures (`ASUS Smart Gesture Launcher`), and third-party antivirus startup tray launchers (`AVG*`, `Avast*`, `*Kaspersky*`, `*Norton*`, `*Bitdefender*`, `ESET*`, `egui`, `*Malwarebytes*`).
+- **Expanded Third-Party Telemetry, Startup Bloat & Bundled PUP Catalog (`#26`):**
+  - Expanded `catalog/oems/thirdparty.json` (`148` catalog items): added `service:NvTelemetryContainer`, `task:NvTmRep_CrashReport*`, `startup:GoogleChromeAutoLaunch*`, `startup:Adobe Acrobat Synchronizer`, `startup:Logitech Download Assistant`, and bundled PUP/adware entries (`startup:Wavesor SWUpdater`, `task:WaveBrowser-AutoStart`, `task:WavesorSWUpdaterTaskUser*`, `startup:Web Companion`).
+- **Dual-AV / Orphaned Antivirus Security Hygiene Warning (`#27`):**
+  - Added `Get-MultiAntivirusWarning` (`tools/lib/audit-checks.ps1`): emits a read-only `defender_warning` and `[SECURITY HYGIENE]` trap (surfaced in CLI, JSON snapshots, and offline HTML reports) whenever Windows Security Center reports `2+` active antivirus products simultaneously.
+- **4th Verified PC Profile — ASUS VivoBook X456UR (`#28`):**
+  - Added **`examples/asus-x456ur-win10/`** (Windows 10 Education Build `19045`, Skylake i5-6200U, classic Standby `S3`): `6.33 → 7.95 GB` idle free RAM (`+1.62 GB`), `132 → 122` running services (`-10`), `59 → 30` Appx (`-29`), `7 → 3` startups (`-4`), `+2.55 GB` `C:` free, `-5.0 °C` idle ACPI temp, `59/59` applied (`0` failed), `9/9` drivers backed up, and `7/7` USB/Wi-Fi power-off flags disabled.
+
 ## [0.8.0] — 2026-12-04
 
 ### Added

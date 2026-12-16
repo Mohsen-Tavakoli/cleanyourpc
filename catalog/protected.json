@@ -89,6 +89,9 @@
     { "type": "service", "pattern": "BDESVC", "reason": "BitLocker Drive Encryption Service — required for BitLocker volume protection and recovery." },
     { "type": "service", "pattern": "PenService*", "reason": "Windows Pen & Ink hardware service for styluses and touchscreens." },
     { "type": "service", "pattern": "RtkAudioUniversalService", "reason": "Realtek Audio hardware driver service." },
+    { "type": "service", "pattern": "CxAudMsg", "reason": "Conexant SmartAudio hardware message service — disabling breaks laptop audio." },
+    { "type": "service", "pattern": "SAService", "reason": "Conexant SmartAudio hardware driver service — disabling breaks speakers and microphone." },
+    { "type": "service", "pattern": "ICEsoundService", "reason": "ASUS SonicMaster / ICEpower audio hardware enhancement driver." },
     { "type": "service", "pattern": "DtsApo4Service", "reason": "DTS audio processing driver service." },
     { "type": "service", "pattern": "DolbyDAXAPI", "reason": "Dolby audio hardware driver service." },
 
@@ -104,7 +107,17 @@
     { "type": "service", "pattern": "AdskLicensingService", "reason": "Autodesk desktop license service — disabling breaks AutoCAD, Fusion, and Maya." },
     { "type": "service", "pattern": "FlexNet Licensing Service*", "reason": "FlexNet license manager required by CAD, MATLAB, and engineering software." },
 
+    { "type": "task", "pattern": "ASUS Smart Gesture Launcher", "reason": "ASUS laptop touchpad gesture driver launcher." },
+
     { "type": "startup", "pattern": "SecurityHealth*", "reason": "Windows Security tray icon." },
+    { "type": "startup", "pattern": "*Norton*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "*Bitdefender*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "*Kaspersky*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "*Malwarebytes*", "reason": "Third-party security software tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "ESET*", "reason": "Third-party security software tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "egui", "reason": "ESET Security GUI tray launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "Avast*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
+    { "type": "startup", "pattern": "AVG*", "reason": "Third-party antivirus tray/UI launcher — never touched by CleanYourPC." },
     { "type": "startup", "pattern": "RtkAud*", "reason": "Realtek Audio background service launcher." },
     { "type": "startup", "pattern": "RTHDVCPL*", "reason": "Realtek HD Audio Manager tray launcher." },
     { "type": "startup", "pattern": "HPSEU_Host_Launcher", "reason": "HP System Event Utility Fn-key launcher." }
