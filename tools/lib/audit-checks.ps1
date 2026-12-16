@@ -394,6 +394,21 @@ function Get-TaskManagerSummary {
     }
 }
 
+function Get-MultiAntivirusWarning {
+    <#
+    .SYNOPSIS
+        Returns a read-only hygiene warning when Windows Security Center reports 2+ active AV products.
+    #>
+    param(
+        [string[]]$ActiveAntivirusNames = @()
+    )
+    $clean = @($ActiveAntivirusNames | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() } | Select-Object -Unique)
+    if ($clean.Count -ge 2) {
+        return ("Multiple active antivirus products reported by Windows Security Center ({0}). Running two real-time AV engines degrades CPU/disk responsiveness, or one entry may be an orphaned WMI registration from a previous uninstall — review installed AV apps and run the vendor removal tool if needed." -f ($clean -join ', '))
+    }
+    return $null
+}
+
 function Get-SecurityHygieneCheck {
     <#
     .SYNOPSIS
@@ -533,6 +548,10 @@ function Get-SecurityHygieneCheck {
     } catch {}
 
     $hasThirdPartyAv = $hasActiveThirdPartyAv
+    $multiAvWarning = Get-MultiAntivirusWarning -ActiveAntivirusNames $activeAvNames
+    if ($multiAvWarning) {
+        $defenderWarnings += $multiAvWarning
+    }
     $defenderState = [ordered]@{
         active_antivirus    = @($activeAvNames)
         third_party_av      = $hasThirdPartyAv
