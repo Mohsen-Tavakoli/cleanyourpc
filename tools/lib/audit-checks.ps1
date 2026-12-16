@@ -968,6 +968,26 @@ function ConvertFrom-NetshWlanInterfaces {
     }
 }
 
+function Format-AgingDriverTrap {
+    <#
+    .SYNOPSIS
+        Formats an aging Wi-Fi / Bluetooth / Chipset driver trap without duplicating driver-backup guidance.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]
+        $DriverRecord
+    )
+    $guidance = if ($DriverRecord.guidance) { "$($DriverRecord.guidance)".Trim() } else { '' }
+    if ($guidance -match 'driver-backup\.ps1') {
+        $tail = $guidance
+    } elseif ($guidance) {
+        $tail = "Back up drivers first via tools\driver-backup.ps1 before updating. $guidance"
+    } else {
+        $tail = 'Back up drivers first via tools\driver-backup.ps1 before updating.'
+    }
+    return ("{0} driver '{1}' (v{2}) is from {3} (>2 years old). {4}" -f $DriverRecord.role, $DriverRecord.device, $DriverRecord.driver_version, $DriverRecord.driver_date, $tail)
+}
+
 function Get-WifiLinkQuality {
     param([string]$InterfaceName = '')
     try {

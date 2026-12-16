@@ -348,8 +348,7 @@ foreach ($nvt in (Get-NvidiaGpuTraps -NvidiaTelemetry $nvTelemetry)) { $traps +=
 # 6e. Wi-Fi / Bluetooth / Chipset Aging Drivers (> 2 years) & Non-OK PnP Devices
 foreach ($dr in $driverRecords) {
     if ($dr.role -in @('Wi-Fi', 'Bluetooth', 'Chipset') -and $dr.status -like 'AGING*') {
-        $noteSuffix = if ($dr.guidance) { " $($dr.guidance)" } else { "" }
-        $traps += ("{0} driver '{1}' (v{2}) is from {3} (>2 years old). Back up drivers first via tools\driver-backup.ps1 before updating.{4}" -f $dr.role, $dr.device, $dr.driver_version, $dr.driver_date, $noteSuffix)
+        $traps += (Format-AgingDriverTrap -DriverRecord $dr)
     }
 }
 if ($pnpErrors.Count -gt 0) {
